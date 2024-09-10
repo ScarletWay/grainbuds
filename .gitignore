@@ -4,8 +4,12 @@ data.raw
 res.bmp
 grainbuds.pro.user
 algo/linux
+algo/.qmake.stash
+algo/.linux_obj
+algo/./xilinx_obj
 algo/algo.pro.user
 algo/algo_exe.pro.user
 algo/Makefile
-libs/mysql_driver/
+libs/mysql_driver
+libs/qwt
 
