@@ -1,0 +1,6 @@
+/* =============== General Items style =============== */
+/* QRadioButton style */
+
+QRadioButton, QTextEdit, QCheckBox {
+}
+
