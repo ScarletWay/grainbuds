@@ -1388,8 +1388,7 @@ void MainWindow::findCamera()
     GX_STATUS status = GXUpdateDeviceList(&_nDeviceNum, 1000);
     if ((status != GX_STATUS_SUCCESS)||(_nDeviceNum < _needCamCnt))
     {
-        camInit(false);
-        SP_LOG_ERROR("相机离线");
+        //camInit(false);
         return;
     }
     else

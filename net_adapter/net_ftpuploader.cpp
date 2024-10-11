@@ -654,14 +654,14 @@ void net_FtpUploader::outputCSV(QString path,ImageInfo img_)
         QTextStream out(&file);
         if(!csvFileExsist)
         {
-            out << "name,"<<"lvl,";
+            out << "name,"<<"lvl,"<<"stat,";
             for(int i = 0; i < img_.featNameList.count(); i++)
             {
                 out<<img_.featNameList[i] + "," << img_.featNameList[i] + "-lvl,";
             }
             out<<"\n";
         }
-        out<< img_.picName + ","<<QString::number(img_.res.lvl) + ",";
+        out<< img_.picName + "," << QString::number(img_.res.lvl) + "," << QString::number(img_.res.stat) + ",";
         if(img_.res.lvl > 0)
         {
             for(int i = 0; i < img_.featNameList.count(); i++)

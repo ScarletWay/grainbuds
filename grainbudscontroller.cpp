@@ -116,6 +116,7 @@ void GrainBudsController::reset()
     }
     for(int i = 0; i < SP_GRAINBUDS_BOW_OFFSET_CNT + SP_GRAINBUDS_CAM_OFFSET_CNT; i++)
         _bowResList.append(0);
+    _contResMate = 0;
 }
 
 void GrainBudsController::resetQueue()
@@ -188,7 +189,7 @@ void GrainBudsController::init()
 
     //read plc status
     _getCmdTimer = new QTimer;
-    _getCmdTimer->setInterval(500);
+    _getCmdTimer->setInterval(150);
     connect(_getCmdTimer,&QTimer::timeout,this,&GrainBudsController::getPlcCmd);
 
     //find all device every 5 minute
@@ -209,24 +210,35 @@ void GrainBudsController::init()
 
 void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
 {
-    if(r_.level == -3)
+    if(r_.type == ALGO_TYPE::AM)
     {
-        _algoAlarm = APP_ALARM_TYPE::RES_MATE;
-        if(_camAlarm == NO_ALARM)
+        if(r_.res.stat & 0x8)
         {
-            QByteArray data;
-            data.append(_algoAlarm);
-            net_parameter netp(NET_ACTIONS::FRONT_ALARM, CALLER::PROC_CTL);
-            netp.setValue(NET_PARAS::ALARM_MSG,data);
-            emit executeModbusDate(netp);
+            _contResMate++;
+            _algoAlarm = APP_ALARM_TYPE::RES_MATE;
+            if(_camAlarm == NO_ALARM && _contResMate >= 3)
+            {
+                QByteArray data;
+                data.append(_algoAlarm);
+                net_parameter netp(NET_ACTIONS::FRONT_ALARM, CALLER::PROC_CTL);
+                netp.setValue(NET_PARAS::ALARM_MSG,data);
+                emit executeModbusDate(netp);
+                _contResMate = 0;
+            }
+        }
+        else
+        {
+            if(r_.level != -2)
+                _contResMate = 0;
         }
     }
-    else if(r_.level == -4)
+
+    if(/*r_.res.stat & 0x10*/r_.level == -4)
     {
-        if(r_.type == AC)
-            _algoAlarm = APP_ALARM_TYPE::AC_LIGHT_OFF;
+        if(r_.type == AM)
+            _algoAlarm = APP_ALARM_TYPE::AM_LIGHT_OFF;
         else
-            _algoAlarm = AM_LIGHT_OFF;
+            _algoAlarm = AC_LIGHT_OFF;
         if(_camAlarm == NO_ALARM)
         {
             QByteArray data;
@@ -238,26 +250,14 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
     }
     else
     {
-        _algoAlarm = NO_ALARM;
+        //        _algoAlarm = NO_ALARM;
     }
-
-
-    //    ImageInfo img;
-    //    if(SP_GRAINBUDS_SAVE_ALL_PIC)
-    //        img.lineName = "a" + SP_GRAINBUDS_LINE_ID;
-    //    else
-    //        img.lineName = SP_GRAINBUDS_LINE_ID;
-    //    img.deep = 1;
-    //    img.type = r_.type;
-    //    img.time = QDateTime::currentDateTime();
-
-
     ImageInfo img;
     if(SP_GRAINBUDS_SAVE_ALL_PIC)
         img.lineName = "a" + SP_GRAINBUDS_LINE_ID;
     else
         img.lineName = SP_GRAINBUDS_LINE_ID;
-    QString picName = QString::number(_totalResultCnt + 1) + "-" + fn_type_map[r_.type] + "-" + r_.time.toString("hh_mm_ss.zzz") + ".jpg";
+    QString picName = QString::number(_totalResultCnt + 1) + "-" + fn_type_map[r_.type] + "-" + r_.time.toString("hh_mm_ss.zzz") + ".tif";
     img.type = r_.type;
     img.time = r_.time;
     img.res = r_.res;
@@ -269,7 +269,13 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
     case ALGO_TYPE::AM:
         _amlvlList.append(r_);
         if(r_.level == 0)
+        {
             _contDefCnt = 0;
+            if(_algoAlarm == QUALITY_UNUSUAL)
+            {
+                _algoAlarm = NO_ALARM;
+            }
+        }
         else if(r_.level > -2)
         {
             _contDefCnt++;
@@ -361,12 +367,12 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
             int lvl_am = _amlvlList.takeFirst().level;
             int lvl_ac = _aclvlList.takeFirst().level;
 
-            if(lvl_am == -2)
+            if(lvl_am < -1)
                 lvl_am = 4;
             else if(lvl_am < 0)
                 lvl_am = 3;
 
-            if(lvl_ac == -2)
+            if(lvl_ac < -1)
                 lvl_ac = 4;
             else if(lvl_ac < 0)
                 lvl_ac = 3;
@@ -574,15 +580,6 @@ void GrainBudsController::writeHeartBeat()
     net_parameter netp(NET_ACTIONS::FRONT_STATUS, CALLER::PROC_CTL);
     netp.setValue(NET_PARAS::STATUS_MSG,data);
     emit executeModbusDate(netp);
-
-    if(_camAlarm != NO_ALARM)
-    {
-        QByteArray data;
-        data.append(CAM_OFFLINE);
-        net_parameter netp(NET_ACTIONS::FRONT_ALARM, CALLER::PROC_CTL);
-        netp.setValue(NET_PARAS::ALARM_MSG,data);
-        emit executeModbusDate(netp);
-    }
 }
 
 void GrainBudsController::findDevs()
@@ -763,9 +760,10 @@ void GrainBudsController::handleNetwork(const net_result & r_)
         int k = 0;
         if(arr[2] & 0x80)//1:有弓弯
         {
+            SP_LOG_INFO(tr("recv bow data: ") + arr.toHex());
             bowCnt = (arr[2] & 0x7f);
             int bowResult = -1;
-            SP_LOG_INFO("bow cnt is:" + QString::number(bowCnt));
+            SP_LOG_INFO("read bow cnt is:" + QString::number(bowCnt));
             for(int i = 0; i < bowCnt; i++)
             {
                 _stickNo++;
@@ -774,8 +772,10 @@ void GrainBudsController::handleNetwork(const net_result & r_)
                     bowResult = (arr[1] & (1 << i)) >> i;
                     if(bowResult > 0)
                     {
-                        SP_LOG_DEBUG("stick " + QString::number(_stickNo + SP_GRAINBUDS_CAM_OFFSET_CNT + SP_GRAINBUDS_BOW_OFFSET_CNT) + " is bow");
+                        SP_LOG_INFO("stick " + QString::number(_stickNo + SP_GRAINBUDS_CAM_OFFSET_CNT + SP_GRAINBUDS_BOW_OFFSET_CNT) + " is bow");
                     }
+                    else
+                        SP_LOG_INFO("stick " + QString::number(_stickNo + SP_GRAINBUDS_CAM_OFFSET_CNT + SP_GRAINBUDS_BOW_OFFSET_CNT) + " is not bow");
                     _bowResList.append(bowResult * 10);
                 }
                 else if( i < 16)
@@ -786,6 +786,8 @@ void GrainBudsController::handleNetwork(const net_result & r_)
                     {
                         SP_LOG_INFO("stick " + QString::number(_stickNo + SP_GRAINBUDS_CAM_OFFSET_CNT + SP_GRAINBUDS_BOW_OFFSET_CNT) + " is bow");
                     }
+                    else
+                        SP_LOG_INFO("stick " + QString::number(_stickNo + SP_GRAINBUDS_CAM_OFFSET_CNT + SP_GRAINBUDS_BOW_OFFSET_CNT) + " is not bow");
                     _bowResList.append(bowResult * 10);
                 }
                 else
@@ -796,30 +798,32 @@ void GrainBudsController::handleNetwork(const net_result & r_)
                     {
                         SP_LOG_INFO("stick " + QString::number(_stickNo + SP_GRAINBUDS_CAM_OFFSET_CNT + SP_GRAINBUDS_BOW_OFFSET_CNT) + " is bow");
                     }
+                    else
+                        SP_LOG_INFO("stick " + QString::number(_stickNo + SP_GRAINBUDS_CAM_OFFSET_CNT + SP_GRAINBUDS_BOW_OFFSET_CNT) + " is not bow");
                     _bowResList.append(bowResult * 10);
                 }
                 if(!_algoResList.isEmpty() && !_bowResList.isEmpty())
                 {
                     lvl = _algoResList.takeFirst() + _bowResList.takeFirst();
-                    SP_LOG_INFO(QString("upload stickno is:%0,lvl is:%1").arg(_stickNo).arg(QString::number(lvl)));
+                    //                    SP_LOG_INFO(QString("upload stickno is:%0,lvl is:%1").arg(_stickNo).arg(QString::number(lvl)));
                     QJsonArray dataArray;
                     QJsonObject dataObj;
                     int cno = -1;
                     if(SP_GRAINBUDS_CHAIN_NAME == "LF")
                     {
-                       cno = 1;
+                        cno = 1;
                     }
                     else if(SP_GRAINBUDS_CHAIN_NAME == "LB")
                     {
-                       cno = 2;
+                        cno = 2;
                     }
                     else if(SP_GRAINBUDS_CHAIN_NAME == "RF")
                     {
-                       cno = 3;
+                        cno = 3;
                     }
                     if(SP_GRAINBUDS_CHAIN_NAME == "RB")
                     {
-                       cno = 4;
+                        cno = 4;
                     }
                     dataObj.insert("pname", "chainNo");
                     dataObj.insert("pvalue", cno);
@@ -1039,11 +1043,24 @@ void GrainBudsController::handleCamInit(bool r_)
     if(!_camInitRes)
     {
         _camAlarm = CAM_OFFLINE;
+        QByteArray data;
+        data.append(CAM_OFFLINE);
+        net_parameter netp(NET_ACTIONS::FRONT_ALARM, CALLER::PROC_CTL);
+        netp.setValue(NET_PARAS::ALARM_MSG,data);
+        emit executeModbusDate(netp);
 
     }
     else
     {
         _camAlarm = NO_ALARM;
+        if(_algoAlarm == NO_ALARM)
+        {
+            QByteArray data;
+            data.append(QChar(0));
+            net_parameter netp(NET_ACTIONS::FRONT_ALARM, CALLER::PROC_CTL);
+            netp.setValue(NET_PARAS::ALARM_MSG,data);
+            emit executeModbusDate(netp);
+        }
     }
 }
 

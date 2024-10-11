@@ -39,7 +39,7 @@ void ::net_Modbus::initObject()
     _modbusDevice->setConnectionParameter(QModbusDevice::NetworkPortParameter, SP_GRAINBUDS_PLC_PORT);
     _modbusDevice->setConnectionParameter(QModbusDevice::NetworkAddressParameter, SP_GRAINBUDS_PLC_IP);
     _modbusDevice->setTimeout(_replyOutTime);
-    _modbusDevice->setNumberOfRetries(1);
+    _modbusDevice->setNumberOfRetries(0);
     connect(_modbusDevice,&QModbusClient::stateChanged,this,&net_Modbus::onStateChanged);
 }
 
@@ -81,24 +81,6 @@ void net_Modbus::writeData(const QByteArray & data_)
 {
     _writeDataList.append(data_);
 
-}
-
-void net_Modbus::readData()
-{
-    if (!_modbusDevice)
-        return;
-
-    if (auto *reply = _modbusDevice->sendReadRequest(allRequest(), SP_VENUS_PLC_SERVER_ADDRESS))
-    {
-        if (!reply->isFinished())
-            connect(reply, &QModbusReply::finished, this, &net_Modbus::handleRead);
-        else
-            delete reply; // broadcast replies return immediately
-    }
-    else
-    {
-        SP_LOG_ERROR(tr("Read error: ") + _modbusDevice->errorString());
-    }
 }
 
 QModbusDataUnit net_Modbus::allRequest() const
@@ -357,13 +339,13 @@ void net_Modbus::reply_ReadHoldingRegister()
     }
     else if (reply->error() == QModbusDevice::ProtocolError)
     {
-        SP_LOG_ERROR(tr("Read response error: %1 (Mobus exception: 0x%2)").arg(reply->errorString()).arg(reply->rawResult().exceptionCode(), -1, 16));
+        SP_LOG_ERROR(tr("Read holding response error: %1 (Mobus exception: 0x%2)").arg(reply->errorString()).arg(reply->rawResult().exceptionCode(), -1, 16));
         res.setValue(NET_RES_READ_TIMEOUT,_lastRegAddr);
         emit result(res);
     }
     else
     {
-        SP_LOG_ERROR(tr("Read response error: %1 (code: 0x%2)").arg(reply->errorString()).arg(reply->error(), -1, 16));
+        SP_LOG_ERROR(tr("Read holding response error: %1 (code: 0x%2)").arg(reply->errorString()).arg(reply->error(), -1, 16));
         res.setValue(NET_RES_READ_TIMEOUT,_lastRegAddr);
         emit result(res);
     }
@@ -401,13 +383,13 @@ void net_Modbus::writeHoldingRegister(int startAddress,QByteArray & data_)
                 net_result res;
                 if (reply->error() == QModbusDevice::ProtocolError)
                 {
-                    SP_LOG_ERROR(tr("Write response error: %1 (Mobus exception: 0x%2)").arg(reply->errorString()).arg(reply->rawResult().exceptionCode(), -1, 16));
+                    SP_LOG_ERROR(tr("Write holding response error: %1 (Mobus exception: 0x%2)").arg(reply->errorString()).arg(reply->rawResult().exceptionCode(), -1, 16));
                     res.setValue(NET_RES_WRITE_TIMEOUT,_lastRegAddr);
                     emit result(res);
                 }
                 else if (reply->error() != QModbusDevice::NoError)
                 {
-                    SP_LOG_ERROR(tr("Write response error: %1 (code: 0x%2)").arg(reply->errorString()).arg(reply->error(), -1, 16));
+                    SP_LOG_ERROR(tr("Write holding response error: %1 (code: 0x%2)").arg(reply->errorString()).arg(reply->error(), -1, 16));
                     res.setValue(NET_RES_WRITE_TIMEOUT,_lastRegAddr);
                     emit result(res);
                 }
@@ -715,6 +697,7 @@ void net_Modbus::handleNextData()
 
 bool net_Modbus::modbus_read_coils(quint16 readStartAddr, quint16 readNum)
 {
+    _lastRegAddr = readStartAddr;
     if(_modbusDevice->state() != QModbusDevice::ConnectedState)
         return false;
     QModbusDataUnit data(QModbusDataUnit::Coils, readStartAddr, readNum);
@@ -773,13 +756,13 @@ void net_Modbus::reply_ReadCoils()
     }
     else if (reply->error() == QModbusDevice::ProtocolError)
     {
-        SP_LOG_ERROR(tr("Read response Protocol error: %1 (Mobus exception: 0x%2)").arg(reply->errorString()).arg(reply->rawResult().exceptionCode(), -1, 16));
+        SP_LOG_ERROR(tr("Read coil response Protocol error: %1 (Mobus exception: 0x%2)").arg(reply->errorString()).arg(reply->rawResult().exceptionCode(), -1, 16));
         res.setValue(NET_RES_READ_TIMEOUT,_lastRegAddr);
         emit result(res);
     }
     else
     {
-        SP_LOG_ERROR(tr("Read response error: %1 (code: 0x%2)").arg(reply->errorString()).arg(reply->error(), -1, 16));
+        SP_LOG_ERROR(tr("Read coil response error: %1 (code: 0x%2)").arg(reply->errorString()).arg(reply->error(), -1, 16));
         res.setValue(NET_RES_READ_TIMEOUT,_lastRegAddr);
         emit result(res);
     }
@@ -807,13 +790,13 @@ bool net_Modbus::modbus_write_coils(quint16 writeStartAddr, quint16 writeNum, QL
                 net_result res;
                 if (reply->error() == QModbusDevice::ProtocolError)
                 {
-                    SP_LOG_ERROR(tr("Write response error: %1 (Mobus exception: 0x%2)").arg(reply->errorString()).arg(reply->rawResult().exceptionCode(), -1, 16));
+                    SP_LOG_ERROR(tr("Write coil response error: %1 (Mobus exception: 0x%2)").arg(reply->errorString()).arg(reply->rawResult().exceptionCode(), -1, 16));
                     res.setValue(NET_RES_WRITE_TIMEOUT,_lastRegAddr);
                     emit result(res);
                 }
                 else if (reply->error() != QModbusDevice::NoError)
                 {
-                    SP_LOG_ERROR(tr("Write response error: %1 (code: 0x%2)").arg(reply->errorString()).arg(reply->error(), -1, 16));
+                    SP_LOG_ERROR(tr("Write coil response error: %1 (code: 0x%2)").arg(reply->errorString()).arg(reply->error(), -1, 16));
                     res.setValue(NET_RES_WRITE_TIMEOUT,_lastRegAddr);
                     emit result(res);
                 }

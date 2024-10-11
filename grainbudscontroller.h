@@ -270,6 +270,7 @@ private:
     QStringList _fldFeatNameList;
     QList<int> _algoResList;
     QList<int> _bowResList;
+    int _contResMate = 0;
 };
 
 } } }

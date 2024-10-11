@@ -49,7 +49,6 @@ public slots:
 private slots:
     void handleRead();
     void onStateChanged(int state);
-    void readData();
     void reply_ReadHoldingRegister();
     void reply_ReadCoils();
 private:
@@ -69,7 +68,7 @@ private:
     QList <QByteArray> _writeDataList;
     QModbusClient * _modbusDevice;
     QTimer     * _connectedTimer;
-    int  _replyOutTime = 400;
+    int  _replyOutTime = 100;
     bool _isConnected = false;
     int _allRegisterCount = 100;
     int _readRegisterCount = 50;

@@ -50,6 +50,7 @@ void algoAdapter::algoInit()
             res = false;
         for(int i = 0; i < KFS::BLD_TOTAL; i++)
             featNameList.append(KFS::bldfeat[i]);
+        SP_LOG_INFO("algo version is:" + _am->getVersion());
     }
 
     //ac
@@ -350,11 +351,12 @@ void algoAdapter::callAlgo(FRAME_MSG & pframe)
         {
             tmp.copyTo(mat);
         }
-#if 0
+#if 1
         QString fileName = "/run/user/1000/" + SP_GRAINBUDS_CHAIN_NAME;
-        switch (t_) {
+        switch (pframe.type) {
         case AM:
             fileName = fileName + "/am" + ".tif";
+            cv::imwrite(fileName.toStdString(),mat);
             break;
         case AC:
             fileName = fileName + "/ac" + ".tif";
@@ -362,7 +364,6 @@ void algoAdapter::callAlgo(FRAME_MSG & pframe)
         default:
             break;
         }
-        cv::imwrite(fileName.toStdString(),mat);
 #endif
     }
     _isAlgoRunning = true;
@@ -385,6 +386,7 @@ void algoAdapter::callAlgo(FRAME_MSG & pframe)
         if (ret == 0)
         {
             res = _am->getLvl();
+
         }
         else
         {
@@ -412,6 +414,7 @@ void algoAdapter::callAlgo(FRAME_MSG & pframe)
         }
         else
             res.lvl = ret;
+        res.lvl = 0;
         SP_LOG_INFO("ac lvl is:" + QString::number(res.lvl));
     }
         break;
