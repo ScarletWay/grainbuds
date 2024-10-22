@@ -50,7 +50,7 @@ void algoAdapter::algoInit()
             res = false;
         for(int i = 0; i < KFS::BLD_TOTAL; i++)
             featNameList.append(KFS::bldfeat[i]);
-        SP_LOG_INFO("algo version is:" + _am->getVersion());
+//        SP_LOG_INFO("algo version is:" + _am->getVersion());
     }
 
     //ac

@@ -226,11 +226,16 @@ void net_Modbus::readHoldingRegister(int start_add,quint16 numbers)
         }
         else
         {
+            SP_LOG_WARN("Read holding reply error");
+            emit connectState(false);
             delete reply;
         }
     }
     else
+    {
+        SP_LOG_WARN("Read holding error");
         emit connectState(false);
+    }
 }
 
 /********************************************
@@ -247,6 +252,8 @@ void net_Modbus::reply_ReadHoldingRegister()
     net_result res;
     QModbusReply *reply = qobject_cast<QModbusReply *>(sender());
     if (!reply){
+        SP_LOG_WARN("Read holding response error");
+        emit connectState(false);
         return ;
     }
     if (reply->error() == QModbusDevice::NoError)
@@ -416,14 +423,15 @@ void net_Modbus::writeHoldingRegister(int startAddress,QByteArray & data_)
         else
         {
             // broadcast replies return immediately
-            SP_LOG_WARN("net writet fail");
+            SP_LOG_WARN("writet holding reg reply fail");
             reply->deleteLater();
+            emit connectState(false);
         }
     }
     else
     {
         emit connectState(false);
-        SP_LOG_ERROR((tr("Write error: ") + _modbusDevice->errorString()));
+        SP_LOG_ERROR((tr("Write holding reg error: ") + _modbusDevice->errorString()));
     }
 
 }
@@ -705,7 +713,8 @@ bool net_Modbus::modbus_read_coils(quint16 readStartAddr, quint16 readNum)
     auto reply = _modbusDevice->sendReadRequest(data, _slaveID);
     if (nullptr == reply)
     {
-        SP_LOG_ERROR("发送请求数据失败: " + _modbusDevice->errorString());
+        SP_LOG_WARN("发送读线圈失败: " + _modbusDevice->errorString());
+        emit connectState(false);
     }
     else
     {
@@ -715,22 +724,23 @@ bool net_Modbus::modbus_read_coils(quint16 readStartAddr, quint16 readNum)
         }
         else
         {
-            SP_LOG_WARN("read coil reply is null...");
+            SP_LOG_WARN("read coil reply error...");
             //broadcast replies return immediately
             delete reply;
+            emit connectState(false);
         }
     }
 }
 
 void net_Modbus::reply_ReadCoils()
 {
-#if 1
     net_result res;
     QModbusReply *reply = qobject_cast<QModbusReply *>(sender());
     if (!reply){
         SP_LOG_WARN("read coil reply is null");
         //handle next modbus data
         handleNextData();
+        emit connectState(false);
         return ;
     }
     if (reply->error() == QModbusDevice::NoError)
@@ -769,7 +779,6 @@ void net_Modbus::reply_ReadCoils()
     reply->deleteLater(); // delete the reply
     //handle next modbus data
     handleNextData();
-#endif
 }
 
 bool net_Modbus::modbus_write_coils(quint16 writeStartAddr, quint16 writeNum, QList<quint16> writeValue)
@@ -816,10 +825,11 @@ bool net_Modbus::modbus_write_coils(quint16 writeStartAddr, quint16 writeNum, QL
         else
         {
             // broadcast replies return immediately
-            SP_LOG_WARN("net writet fail");
+            SP_LOG_WARN("net writet coil reply error");
             reply->deleteLater();
             //handle next modbus data
-            handleNextData();
+            //handleNextData();
+            emit connectState(false);
         }
     }
     else

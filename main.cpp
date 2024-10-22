@@ -47,7 +47,7 @@
 //1.1.0924.1 存图添加算法报警标志位
 //1.1.0926 保存内存图
 //1.1.1011 修改modbus通讯默认超时时间
-#define CURRENTVERSION "1.1.0926"
+#define CURRENTVERSION "1.1.1011"
 char * VERSION;
 
 int logLvl = 0; // 0 means no log

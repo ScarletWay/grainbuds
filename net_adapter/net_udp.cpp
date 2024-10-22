@@ -42,8 +42,7 @@ void net_udp::initObject()
 #ifdef _TEST
             if(l[0] == "192" && l[1] =="168")//ip for data(plc)
 #else
-            if(l[0] == "192" && l[1] =="168")//ip for data(plc)
-//            if(l[0] == "20" && l[1] =="0" && QString(l[2]).length() < 3)//ip for data(plc)
+            if(l[0] == "20" && l[1] =="0" && QString(l[2]).length() < 3)//ip for data(plc)
 #endif
             {
                 _localIp = ip;
@@ -135,7 +134,7 @@ void net_udp::newUdpData()
     //data[0]、data[1]包序
     //data[2]和data[3] --protocol 0:modbus
     //data[4]和data[5] --length
-    //data[6] --addr
+    //data[6] --addrd
     //data[7] --func 03
     //data[8] --character num
     //data[9]data[10] --regsister val
