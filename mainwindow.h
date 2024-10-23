@@ -37,6 +37,14 @@ class MainWindow;
 
 using namespace Speedpro::Venus::GrainBuds;
 
+enum bri_stat
+{
+    DEFAULT = -1,
+    NORMAL,
+    LESSTHAN,
+    MORETHAN,
+};
+
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
@@ -51,6 +59,7 @@ signals:
     void algoInit();
     void NewSerialportData(QByteArray);
     void saveImgFinished(QList<unsigned int*>);
+    void setExpFinish(ALGO_TYPE,bool);
 
 private slots:
     void updateLogPath();
@@ -131,6 +140,8 @@ private slots:
 
     void handleSaveImg(bool);
 
+    void handleSetExp(ALGO_TYPE);
+
 private :
     void SysInfo();
     void initCamera();
@@ -154,6 +165,7 @@ private :
     GX_STATUS resetCamera();
     GX_STATUS setCameraIp();
     void getLocalIp();
+    bool setExp(ALGO_TYPE,cv::Mat &);
 
 private slots:
     void slotShowImage(GX_FRAME_CALLBACK_PARAM& pFrame);
@@ -221,7 +233,7 @@ private:
     bool       _showalgoResult = false;
     QList<unsigned int*> _savedList;
 
-private: 
+private:
     static MainWindow* _mypoint;
     GX_STATUS _camStats[2];
     GX_DEV_HANDLE _hDevice[2];
@@ -246,6 +258,11 @@ private:
     QMap<QString,QString> _macIpMap;
     QVector<QString> _macArry;
     QTimer * _findCamTimer = nullptr;
+    bool _setMode = false;
+    bool _camReady = false;
+    double _curExp = -1;
+    double _curGain = -1;
+    bool _firstAdjust;
 
 signals:
     void camOffLine(int);

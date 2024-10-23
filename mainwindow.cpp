@@ -70,6 +70,21 @@ void GX_STDC MainWindow::OnFrameCallbackFun(GX_FRAME_CALLBACK_PARAM* pFrame)
     return;
 }
 
+float calcLight(cv::Mat img)
+{
+    // 定义截取区域
+    cv::Rect region_of_interest(1208, 324, 32, 32); // x, y, width, height
+    // 截取图像的一部分
+    cv::Mat image = img(region_of_interest);
+    cv::Mat imgGray;
+    cv::cvtColor(image, imgGray, CV_BGR2GRAY);
+    cv::Scalar grayScalar = cv::mean(imgGray);
+    float imgGrayLight = grayScalar.val[0];
+    return imgGrayLight;
+}
+
+
+
 MainWindow::MainWindow(QWidget *parent) :
     QMainWindow(parent),
     ui(new Ui::MainWindow),
@@ -79,7 +94,6 @@ MainWindow::MainWindow(QWidget *parent) :
     logTimer(new QTimer)
 {
     ui->setupUi(this);
-
     connect(this,&MainWindow::newImage,this,&MainWindow::slotShowImage);
     connect(this,&MainWindow::camOffLine,this,&MainWindow::handleCameraOffline);
 
@@ -157,6 +171,9 @@ MainWindow::MainWindow(QWidget *parent) :
     connect(this, &MainWindow::algoInit, controller, &GrainBudsController::algoInit);
     connect(this,&MainWindow::newImage,controller,&GrainBudsController::handleNewImage);
     connect(this,&MainWindow::camInit,controller,&GrainBudsController::handleCamInit);
+
+    connect(controller, &GrainBudsController::setExp, this, &MainWindow::handleSetExp);
+    connect(this,&MainWindow::setExpFinish,controller,&GrainBudsController::handleSetExpFinish);
     tcontroller->start();
 
     //init camera
@@ -180,7 +197,7 @@ MainWindow::MainWindow(QWidget *parent) :
     ver.append("version:" + QString(VERSION));
     ui->lbl_ver->setText(ver.join("\n"));
 
-//    initAlgo();
+    //    initAlgo();
 
     ui->rad_noImg->click();
 
@@ -700,11 +717,12 @@ bool MainWindow::isConnectedToNetwork()
 
 void MainWindow::trigger_once()
 {
-#ifdef _XILINX
-    SP_PRINT("tirgger_once");
-    // c1 will trig both c1 and c2
-    c1->TRIG_Trig();
-#endif
+    // Send software trigger
+    GX_STATUS emStatus = GXSendCommand(_hDevice[0], GX_COMMAND_TRIGGER_SOFTWARE);
+    if(emStatus != GX_STATUS_SUCCESS)
+        ui->txt_spMsg->append(TEXT_LOG("软触发失败!"));
+    else
+        ui->txt_spMsg->append(TEXT_LOG("软触发成功!"));
 }
 
 
@@ -905,9 +923,19 @@ void MainWindow::on_rad_hw_clicked()
 
 void MainWindow::on_rad_software_clicked()
 {
-    //    _isTimerTrigger = true;
-    //    softTrigTimer->start();
-    // setTrigMode(TRIG_MOD::SOFT_ONCE_TRIG,true);
+    _isTimerTrigger = true;
+    GX_STATUS emStatus = GX_STATUS_SUCCESS;
+    for(int i = 0; i < _usedCamCnt; i++)
+    {
+        emStatus = GXSetEnum(_hDevice[i], GX_ENUM_TRIGGER_SOURCE, GX_TRIGGER_SOURCE_SOFTWARE);
+        if (emStatus != GX_STATUS_SUCCESS)
+        {
+            ui->txt_spMsg->append(TEXT_LOG("设置软触发失败!"));
+            continue;
+        }
+    }
+    softTrigTimer->start();
+    ui->rad_software->setChecked(true);
 }
 
 void MainWindow::on_rad_once_clicked()
@@ -915,15 +943,24 @@ void MainWindow::on_rad_once_clicked()
     GX_STATUS emStatus = GX_STATUS_SUCCESS;
     for(int i = 0; i < _usedCamCnt; i++)
     {
-        emStatus = GXSetEnum(_hDevice[i], GX_ENUM_TRIGGER_SOURCE, GX_TRIGGER_SOURCE_SOFTWARE);
-        if (emStatus != GX_STATUS_SUCCESS)
+        if(_camReady)
         {
-            continue;
+            emStatus = GXSetEnum(_hDevice[i], GX_ENUM_TRIGGER_SOURCE, GX_TRIGGER_SOURCE_SOFTWARE);
+            if (emStatus != GX_STATUS_SUCCESS)
+            {
+                ui->txt_spMsg->append(TEXT_LOG("设置软触发失败!"));
+                continue;
+            }
+            // Send software trigger
+            emStatus = GXSendCommand(_hDevice[i], GX_COMMAND_TRIGGER_SOFTWARE);
+            //        usleep(30000);
+            //        emStatus = GXSendCommand(_hDevice[i], GX_COMMAND_TRIGGER_SOFTWARE);
         }
-        // Send software trigger
-        emStatus = GXSendCommand(_hDevice[i], GX_COMMAND_TRIGGER_SOFTWARE);
-        usleep(30000);
-        emStatus = GXSendCommand(_hDevice[i], GX_COMMAND_TRIGGER_SOFTWARE);
+        else
+        {
+            SP_LOG_WARN("camera not ready");
+            ui->txt_spMsg->append(TEXT_LOG("camera not ready"));
+        }
     }
     ui->rad_once->setChecked(true);
 }
@@ -1037,12 +1074,12 @@ void MainWindow::on_btn_ftpReset_clicked()
 
 void MainWindow::on_btn_algoOK_clicked()
 {
-//    initAlgo();
+    //    initAlgo();
 }
 
 void MainWindow::on_btn_algoReset_clicked()
 {
-//    initAlgo();
+    //    initAlgo();
 }
 
 void MainWindow::on_rad_camera1_clicked()
@@ -1299,56 +1336,67 @@ void MainWindow::slotShowImage(GX_FRAME_CALLBACK_PARAM &pf)
         if(isDirExist(path))
             fileName = path + fileName.arg(imgType);
     }
-    _isMeetFrontFLD = !_isMeetFrontFLD;
+    //    _isMeetFrontFLD = !_isMeetFrontFLD;
 
-    if(_saveOption != SAVE_FILE_OPTION::NO_FILE || _showImg == SHOWIMG_ENUM::SHOWIMGBYTRIG)
+    if(_setMode || _saveOption != SAVE_FILE_OPTION::NO_FILE || _showImg == SHOWIMG_ENUM::SHOWIMGBYTRIG)
     {
-        VxInt32 emDxStatus = DX_OK;
-        QImage* qobjImgShow = new QImage(pf.nWidth, pf.nHeight, QImage::Format_RGB888);
-        emDxStatus = DxRaw8toRGB24((unsigned char*)pf.pImgBuf, qobjImgShow->bits(), pf.nWidth, pf.nHeight,RAW2RGB_NEIGHBOUR, DX_PIXEL_COLOR_FILTER(NONE), false);
-        if (emDxStatus != DX_OK)
+        SP_LOG_INFO("show img start");
+        QImage image;
+        cv::Mat mat;// = new Mat;
+        cv::Mat tmp(pf.nHeight, pf.nWidth, CV_8UC1, (void*)pf.pImgBuf);
+        if (pf.nPixelFormat == GX_PIXEL_FORMAT_BAYER_GB8)
         {
-            SP_LOG_ERROR("img Dx failed");
-            return;
+            cv::cvtColor(tmp, mat, cv::COLOR_BayerGB2RGB);
+        }
+        else if (pf.nPixelFormat == GX_PIXEL_FORMAT_BAYER_RG8)
+        {
+            cv::cvtColor(tmp, mat, cv::COLOR_BayerRG2RGB);
+        }
+        else
+        {
+            tmp.copyTo(mat);
+        }
+
+        if(_setMode)
+        {
+            setExp(AM, mat);
         }
 
         if (_saveOption != SAVE_FILE_OPTION::NO_FILE)
         {
-            cv::Mat mat;// = new Mat;
-            cv::Mat tmp(pf.nHeight, pf.nWidth, CV_8UC1, (void*)pf.pImgBuf);
-            if (pf.nPixelFormat == GX_PIXEL_FORMAT_BAYER_GB8)
-            {
-                cv::cvtColor(tmp, mat, cv::COLOR_BayerGB2RGB);
-            }
-            else if (pf.nPixelFormat == GX_PIXEL_FORMAT_BAYER_RG8)
-            {
-                cv::cvtColor(tmp, mat, cv::COLOR_BayerRG2RGB);
-            }
-            else
-            {
-                tmp.copyTo(mat);
-            }
             cv::imwrite(fileName.toStdString(),mat);
-            // Deep copy
-            //            m_objImageForSave = qobjImgShow->copy();
-            //            slotSaveImageFile(fileName);
             SP_LOG_INFO("save img end");
         }
 
         // Display the image
         if(_showImg == SHOWIMG_ENUM::SHOWIMGBYTRIG)
         {
-            QImage objImgScaled = qobjImgShow->scaled(imglbl->width(),imglbl->height(),Qt::IgnoreAspectRatio, Qt::FastTransformation);
+            switch(mat.type())
+            {
+            case CV_8UC1:
+                // QImage构造：数据，宽度，高度，每行多少字节，存储结构
+                image = QImage((const unsigned char*)mat.data, mat.cols, mat.rows, mat.step, QImage::Format_Grayscale8);
+                break;
+            case CV_8UC3:
+                image = QImage((const unsigned char*)mat.data, mat.cols, mat.rows, mat.step, QImage::Format_RGB888);
+                image = image.rgbSwapped(); // BRG转为RGB
+                break;
+            case CV_8UC4:
+                image = QImage((const unsigned char*)mat.data, mat.cols, mat.rows, mat.step, QImage::Format_ARGB32);
+                break;
+
+            default:
+                break;
+            }
+            QImage objImgScaled = image.scaled(imglbl->width(),imglbl->height(),Qt::IgnoreAspectRatio, Qt::FastTransformation);
             imglbl->setPixmap(QPixmap::fromImage(objImgScaled));
             SP_LOG_INFO("show img end");
         }
-
-        delete qobjImgShow;
     }
 }
 
 void MainWindow::slotSaveImageFile(QString fileName)
-{   
+{
     if(!(m_objImageForSave.save(fileName)))
     {
         QMessageBox::about(this, tr("Save image"), tr("Save image faild!"));
@@ -1396,7 +1444,10 @@ void MainWindow::findCamera()
         SP_LOG_INFO("dev count:" + QString::number(_nDeviceNum));
         _findCamTimer->stop();
         if(resetCamera() == GX_STATUS_SUCCESS)
+        {
             emit camInit(true);
+            _camReady = true;
+        }
         else
             _findCamTimer->start();
     }
@@ -1404,6 +1455,7 @@ void MainWindow::findCamera()
 
 void MainWindow::handleCameraOffline(int)
 {
+    _camReady = false;
     emit camInit(false);
     _findCamTimer->start();
 }
@@ -1588,5 +1640,187 @@ GX_STATUS MainWindow::resetCamera()
     }
     SP_LOG_INFO("相机复位成功");
     return status;
+}
+
+
+void MainWindow::handleSetExp(ALGO_TYPE t_)
+{
+    _setMode = true;
+    _firstAdjust = true;
+    on_rad_once_clicked();
+}
+
+bool MainWindow::setExp(ALGO_TYPE t_,cv::Mat& mat)
+{
+    GX_STATUS status = GX_STATUS_ERROR;
+    double exp = -1,gain = -1;
+
+    if(_firstAdjust)
+    {
+        //获取增益
+        status = GXGetFloat(_hDevice[0], GX_FLOAT_GAIN,&gain);
+        if(status != GX_STATUS_SUCCESS)
+        {
+            SP_LOG_WARN("获取增益失败");
+            on_rad_once_clicked();
+            return false;
+        }
+        else
+        {
+            if(gain > SP_GRAINBUDS_AM_MAX_GAIN)
+            {
+                gain = SP_GRAINBUDS_AM_MAX_GAIN;
+                status = GXSetFloat(_hDevice[0], GX_FLOAT_GAIN,gain);
+                if(status != GX_STATUS_SUCCESS)
+                {
+                    SP_LOG_WARN("设置增益失败");
+                }
+                else
+                    _curGain = gain;
+                on_rad_once_clicked();
+                return false;
+            }
+            else if(gain < SP_GRAINBUDS_AM_MIN_GAIN)
+            {
+                gain = SP_GRAINBUDS_AM_MIN_GAIN;
+                status = GXSetFloat(_hDevice[0], GX_FLOAT_GAIN,gain);
+                if(status != GX_STATUS_SUCCESS)
+                {
+                    SP_LOG_WARN("设置增益失败");
+                }
+                else
+                    _curGain = gain;
+                on_rad_once_clicked();
+                return false;
+            }
+            else
+            {
+                _curGain = gain;
+            }
+        }
+        //获取曝光
+        status = GXGetFloat(_hDevice[0], GX_FLOAT_EXPOSURE_TIME,&exp);
+        if(status != GX_STATUS_SUCCESS)
+        {
+            SP_LOG_WARN("获取曝光失败");
+            on_rad_once_clicked();
+            return false;
+        }
+        else
+        {
+            if(exp > SP_GRAINBUDS_AM_MAX_EXP)
+            {
+                exp = SP_GRAINBUDS_AM_MAX_EXP;
+                status = GXSetFloat(_hDevice[0], GX_FLOAT_EXPOSURE_TIME,exp);
+                if(status != GX_STATUS_SUCCESS)
+                {
+                    SP_LOG_WARN("设置曝光失败");
+                }
+                else
+                    _curExp = exp;
+                on_rad_once_clicked();
+                return false;
+            }
+            else if(exp < SP_GRAINBUDS_AM_MIN_EXP)
+            {
+                exp = SP_GRAINBUDS_AM_MIN_EXP;
+                status = GXSetFloat(_hDevice[0], GX_FLOAT_EXPOSURE_TIME,exp);
+                if(status != GX_STATUS_SUCCESS)
+                {
+                    SP_LOG_WARN("设置增益失败");
+                }
+                else
+                    _curExp = exp;
+                on_rad_once_clicked();
+                return false;
+            }
+            else
+            {
+                _curExp = exp;
+            }
+        }
+        _firstAdjust = false;
+    }
+    float bri = calcLight(mat);
+    SP_LOG_INFO(QString("cur gain is:%0, expose is:%1,brightness is:%2").arg(QString::number(_curGain)).arg(QString::number(_curExp)).arg(QString::number(bri)));
+    if(bri < SP_GRAINBUDS_AM_MIN_BRI)//亮度比最小亮度还要小,需要调大曝光或增益
+    {
+        if(abs(SP_GRAINBUDS_AM_MAX_EXP - _curExp) < 5)//当前已经接近最大曝光,将增益调大1
+        {
+            gain = _curGain + 1;
+            if(gain > SP_GRAINBUDS_AM_MAX_GAIN)
+            {
+                SP_LOG_WARN("没有找到合适的曝光和增益组合，亮度偏小，请调整光圈");
+                _setMode = false;
+                emit setExpFinish(AM,false);
+            }
+            else
+            {
+                status = GXSetFloat(_hDevice[0], GX_FLOAT_GAIN,gain);
+                if(status != GX_STATUS_SUCCESS)
+                {
+                    SP_LOG_WARN("设置增益失败");
+                }
+                else
+                    _curGain = gain;
+            }
+        }
+        else
+        {
+            exp = (SP_GRAINBUDS_AM_MAX_EXP + _curExp) / 2;
+            status = GXSetFloat(_hDevice[0], GX_FLOAT_EXPOSURE_TIME,exp);
+            if(status != GX_STATUS_SUCCESS)
+            {
+                SP_LOG_WARN("设置曝光失败");
+            }
+            else
+                _curExp = exp;
+        }
+    }
+    else if(bri > SP_GRAINBUDS_AM_MAX_BRI)
+    {
+        if(abs(_curExp - SP_GRAINBUDS_AM_MIN_EXP)  < 5)//当前已经接近最小曝光,将增益调小1
+        {
+            gain = _curGain - 1;
+            if(gain < SP_GRAINBUDS_AM_MIN_GAIN)
+            {
+                SP_LOG_WARN("没有找到合适的曝光和增益组合，亮度偏大，请调整光圈");
+                _setMode = false;
+                emit setExpFinish(AM,false);
+            }
+            else
+            {
+                status = GXSetFloat(_hDevice[0], GX_FLOAT_GAIN,gain);
+                if(status != GX_STATUS_SUCCESS)
+                {
+                    SP_LOG_WARN("设置增益失败");
+                }
+                else
+                    _curGain = gain;
+            }
+        }
+        else
+        {
+            exp = (SP_GRAINBUDS_AM_MIN_EXP + _curExp) / 2;
+            status = GXSetFloat(_hDevice[0], GX_FLOAT_EXPOSURE_TIME,exp);
+            if(status != GX_STATUS_SUCCESS)
+            {
+                SP_LOG_WARN("设置曝光失败");
+            }
+            else
+                _curExp = exp;
+        }
+    }
+    else
+    {
+        SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setAmExp(exp);
+        SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setAmGain(gain);
+        on_rad_hw_clicked();
+        emit setExpFinish(AM,true);
+        SP_LOG_INFO("曝光设置完成");
+        _setMode = false;
+    }
+    if(_setMode)
+        on_rad_once_clicked();
 }
 

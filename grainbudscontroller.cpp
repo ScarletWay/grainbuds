@@ -863,6 +863,26 @@ void GrainBudsController::handleNetwork(const net_result & r_)
         uint16_t cmd;
         r_.getValue(NET_RESULTS::NET_RES_FRONT_CMD, cmd);
         SP_LOG_DEBUG("cmd is:0x" + QString::number(cmd,16));
+        if(cmd & 0x1)
+        {
+            if(!_setExpMode)
+            {
+                _setExpMode = true;
+                //打开背光
+                net_parameter netp(NET_ACTIONS::OPEN_AM_LIGHT, CALLER::PROC_CTL);
+                emit executeModbusDate(netp);
+                //自动曝光状态为：设置中
+                QByteArray data;
+                data.append(1);
+                data.append(QChar(0));
+                data.append(1);
+                net_parameter netp1(NET_ACTIONS::SET_EXP_MODE_STAT, CALLER::PROC_CTL);
+                netp1.setValue(NET_PARAS::EXP_MODE_STAT,data);
+                emit executeModbusDate(netp1);
+
+                emit setExp(AM);
+            }
+        }
         switch (cmd) {
         case 1:
             SP_LOG_DEBUG("复位");
@@ -1147,6 +1167,31 @@ void GrainBudsController::uploadDashBoardMsg(QJsonArray & dataArray)
     netp.setValue(NET_PARAS::HTTP_DATA, data);
     emit executeHttpUpload(netp);
 }
+
+void GrainBudsController::handleSetExpFinish(ALGO_TYPE type_,bool v_)
+{
+    _setExpMode = false;
+    //关闭背光
+    net_parameter netp(NET_ACTIONS::CLOSE_AM_LIGHT, CALLER::PROC_CTL);
+    emit executeModbusDate(netp);
+    //自动曝光设置完成
+    QByteArray data;
+    data.append(QChar(0));
+    if(v_)//2:成功，3：失败
+    {
+        data.append(QChar(0));
+        data.append(1);
+    }
+    else
+    {
+        data.append(1);
+        data.append(1);
+    }
+    net_parameter netp1(NET_ACTIONS::SET_EXP_MODE_STAT, CALLER::PROC_CTL);
+    netp1.setValue(NET_PARAS::EXP_MODE_STAT,data);
+    emit executeModbusDate(netp1);
+}
+
 
 
 

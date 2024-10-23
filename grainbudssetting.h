@@ -176,6 +176,28 @@ public:
     QString lineId();
 #define SP_GRAINBUDS_LINE_ID (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.lineId())
 
+    void setAmExp(double);
+    void setAmGain(double);
+
+    //camera group
+        double amMaxGain();
+    #define SP_GRAINBUDS_AM_MAX_GAIN (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.amMaxGain())
+
+        double amMinGain();
+    #define SP_GRAINBUDS_AM_MIN_GAIN (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.amMinGain())
+
+        double amMaxExp();
+    #define SP_GRAINBUDS_AM_MAX_EXP (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.amMaxExp())
+
+        double amMinExp();
+    #define SP_GRAINBUDS_AM_MIN_EXP (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.amMinExp())
+
+        double amMaxBri();
+    #define SP_GRAINBUDS_AM_MAX_BRI (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.amMaxBri())
+
+        double amMinBri();
+    #define SP_GRAINBUDS_AM_MIN_BRI (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.amMinBri())
+
     void settingReset();
 
 private:

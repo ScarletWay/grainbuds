@@ -601,7 +601,7 @@ void net_Modbus::execute(const net_parameter & p)
         {
             _lastAction = p.action();
             //            readHoldingRegister(FRONT_CMD_REG,1);
-            modbus_read_coils(FRONT_CMD_REG,4);
+            modbus_read_coils(FRONT_CMD_REG,8);
             if(caller_key != DIRECT_EXEC)
                 _netList.append(p);
             SP_LOG_DEBUG("读前道相机命令");
@@ -684,6 +684,58 @@ void net_Modbus::execute(const net_parameter & p)
         else
             _netList.append(p);
         break;
+    case NET_ACTIONS::OPEN_AM_LIGHT:
+        if(_netList.isEmpty() || caller_key == DIRECT_EXEC)
+        {
+            _lastAction = p.action();
+            QByteArray data;
+            data.append(1);
+            p.getValue(NET_PARAS::STATUS_MSG,data);
+            QList<quint16> vals;
+            vals.append(data[0]);
+            modbus_write_coils(AM_LIGHT_REG,1,vals);
+            if(caller_key != DIRECT_EXEC)
+                _netList.append(p);
+        }
+        else
+            _netList.append(p);
+        break;
+    case NET_ACTIONS::CLOSE_AM_LIGHT:
+        if(_netList.isEmpty() || caller_key == DIRECT_EXEC)
+        {
+            _lastAction = p.action();
+            QByteArray data;
+            data.append(QChar(0));
+            p.getValue(NET_PARAS::STATUS_MSG,data);
+            QList<quint16> vals;
+            vals.append(data[0]);
+            modbus_write_coils(AM_LIGHT_REG,1,vals);
+            if(caller_key != DIRECT_EXEC)
+                _netList.append(p);
+        }
+        else
+            _netList.append(p);
+        break;
+    case NET_ACTIONS::SET_EXP_MODE_STAT:
+        if(_netList.isEmpty() || caller_key == DIRECT_EXEC)
+        {
+            _lastAction = p.action();
+            QByteArray data;
+            p.getValue(NET_PARAS::EXP_MODE_STAT,data);
+            if(data.length() == 3)
+            {
+                QList<quint16> vals;
+                vals.append(data[0]);
+                vals.append(data[1]);
+                vals.append(data[2]);
+                modbus_write_coils(EXP_MODE_STAT_REG,3,vals);
+                if(caller_key != DIRECT_EXEC)
+                    _netList.append(p);
+            }
+        }
+        else
+            _netList.append(p);
+        break;
     default:
         break;
     }
@@ -749,7 +801,7 @@ void net_Modbus::reply_ReadCoils()
         switch (unit.startAddress()) {
         case REG_ADDR::FRONT_CMD_REG:
         {
-            if(unit.values().count() == 4)
+            if(unit.values().count() == 8)
             {
                 quint16 val = 0;//
                 for(int i = 0; i < unit.values().count(); i++)
@@ -815,6 +867,10 @@ bool net_Modbus::modbus_write_coils(quint16 writeStartAddr, quint16 writeNum, QL
                         res.setValue(NET_RESULTS::NET_RES_FRONT_ALARM, _lastRegAddr);
                     else if(_lastAction == NET_ACTIONS::FRONT_STATUS)
                         res.setValue(NET_RESULTS::NET_RES_FRONT_STATUS, _lastRegAddr);
+                    else if(_lastAction == NET_ACTIONS::OPEN_AM_LIGHT)
+                        res.setValue(NET_RESULTS::NET_RES_OPEN_AM_LIGHT, _lastRegAddr);
+                    else if(_lastAction == NET_ACTIONS::CLOSE_AM_LIGHT)
+                        res.setValue(NET_RESULTS::NET_RES_CLOSE_AM_LIGHT, _lastRegAddr);
                     emit result(res);
                 }
                 reply->deleteLater();

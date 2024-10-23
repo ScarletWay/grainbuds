@@ -138,11 +138,13 @@ signals:
     void needUpdatePlc(QString,int);
     void getDevVerFromDB(QString);
     void lostImage(GX_FRAME_CALLBACK_PARAM &);
+    void setExp(ALGO_TYPE);
 
 public slots:
     void init();
     void handleNewImage(GX_FRAME_CALLBACK_PARAM &);
     void handleCamInit(bool r_);
+    void handleSetExpFinish(ALGO_TYPE,bool);
 
 private slots:
     void handleSerialportInit(bool);
@@ -271,6 +273,7 @@ private:
     QList<int> _algoResList;
     QList<int> _bowResList;
     int _contResMate = 0;
+    bool _setExpMode = false;
 };
 
 } } }

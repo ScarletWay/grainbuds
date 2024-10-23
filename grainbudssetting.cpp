@@ -118,20 +118,20 @@ int GrainBudsSetting::plcPort()
     return _settings->value("plcPort",false).toInt();
 }
 
- uint16_t GrainBudsSetting::slaveAddr()
- {
-     return _settings->value("slaveAddr",-1).toInt();
- }
+uint16_t GrainBudsSetting::slaveAddr()
+{
+    return _settings->value("slaveAddr",-1).toInt();
+}
 
- QString GrainBudsSetting::chainName()
- {
+QString GrainBudsSetting::chainName()
+{
     return _settings->value("chainName","").toString();
- }
+}
 
- int GrainBudsSetting::contDefCnt()
- {
-     return _settings->value("contDefCnt").toInt();
- }
+int GrainBudsSetting::contDefCnt()
+{
+    return _settings->value("contDefCnt").toInt();
+}
 
 bool GrainBudsSetting::faketest()
 {
@@ -364,7 +364,7 @@ QString GrainBudsSetting::getCamNames()
 
 QString GrainBudsSetting::getLogLevel()
 {
-   return _settings->value("logLevel").toString();
+    return _settings->value("logLevel").toString();
 }
 
 QString GrainBudsSetting::grafana_ip()
@@ -401,6 +401,47 @@ void GrainBudsSetting::settingReset()
     _settings = new QSettings(_settingFilePath, QSettings::IniFormat);
     _settings->setIniCodec(QTextCodec::codecForName("UTF-8"));
 }
+
+double GrainBudsSetting::amMaxGain()
+{
+    return getSetting("Camera","amMaxGain").toDouble();
+}
+
+double GrainBudsSetting::amMinGain()
+{
+    return getSetting("Camera","amMinGain").toDouble();
+}
+
+double GrainBudsSetting::amMaxExp()
+{
+    return getSetting("Camera","amMaxExp").toDouble();
+}
+
+double GrainBudsSetting::amMinExp()
+{
+    return getSetting("Camera","amMinExp").toDouble();
+}
+
+double GrainBudsSetting::amMaxBri()
+{
+    return getSetting("Camera","amMaxBri").toDouble();
+}
+
+double GrainBudsSetting::amMinBri()
+{
+    return getSetting("Camera","amMinBri").toDouble();
+}
+
+void GrainBudsSetting::setAmExp(double v_)
+{
+    _settings->setValue("amExp", v_);
+}
+
+void GrainBudsSetting::setAmGain(double v_)
+{
+    _settings->setValue("amGain", v_);
+}
+
 
 
 
