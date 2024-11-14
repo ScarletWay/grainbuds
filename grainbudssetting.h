@@ -176,27 +176,69 @@ public:
     QString lineId();
 #define SP_GRAINBUDS_LINE_ID (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.lineId())
 
-    void setAmExp(double);
-    void setAmGain(double);
+    double amExp(); void setAmExp(double);
+#define SP_GRAINBUDS_AM_EXP (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.amExp())
+
+    double amGain(); void setAmGain(double);
+#define SP_GRAINBUDS_AM_GAIN (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.amGain())
+
+    float amLightMaxBri();
+#define SP_GRAINBUDS_AM_LIGHT_MAX_BRI (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.amLightMaxBri())
+
+    float amLightMinBri();
+#define SP_GRAINBUDS_AM_LIGHT_MIN_BRI (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.amLightMinBri())
+
+    int briCalcCnt();
+#define SP_GRAINBUDS_BRI_CALC_CNT (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.briCalcCnt())
+
+    int uploadElec(); void setUploadElec(int);
+#define SP_GRAINBUDS_UPLOAD_ELEC (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.uploadElec())
+    int devElec(); void setDevElec(int);
+#define SP_GRAINBUDS_DEV_ELEC (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.devElec())
+    QString elecMeterServer();
+#define SP_GRAINBUDS_ELEC_METER_SERVER (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.elecMeterServer())
+    int elecMeterPort();
+#define SP_GRAINBUDS_ELEC_METER_PORT (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.elecMeterPort())
+
+    int briXpoint();
+#define SP_GRAINBUDS_BRI_X_POINT (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.briXpoint())
+
+    int briYpoint();
+#define SP_GRAINBUDS_BRI_Y_POINT (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.briYpoint())
+
+    float backLightMaxBri();
+#define SP_GRAINBUDS_BACK_LIGHT_MAX_BRI (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.backLightMaxBri())
+
+    float frontLightMaxBri();
+#define SP_GRAINBUDS_FRONT_LIGHT_MAX_BRI (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.frontLightMaxBri())
+
+    float backLightMinBri();
+#define SP_GRAINBUDS_BACK_LIGHT_MIN_BRI (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.backLightMinBri())
+
+    float frontLightMinBri();
+#define SP_GRAINBUDS_FRONT_LIGHT_MIN_BRI (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.frontLightMinBri())
+
+    double coef();
+#define SP_GRAINBUDS_COEF (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.coef())
 
     //camera group
-        double amMaxGain();
-    #define SP_GRAINBUDS_AM_MAX_GAIN (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.amMaxGain())
+    double amMaxGain();
+#define SP_GRAINBUDS_AM_MAX_GAIN (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.amMaxGain())
 
-        double amMinGain();
-    #define SP_GRAINBUDS_AM_MIN_GAIN (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.amMinGain())
+    double amMinGain();
+#define SP_GRAINBUDS_AM_MIN_GAIN (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.amMinGain())
 
-        double amMaxExp();
-    #define SP_GRAINBUDS_AM_MAX_EXP (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.amMaxExp())
+    double amMaxExp();
+#define SP_GRAINBUDS_AM_MAX_EXP (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.amMaxExp())
 
-        double amMinExp();
-    #define SP_GRAINBUDS_AM_MIN_EXP (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.amMinExp())
+    double amMinExp();
+#define SP_GRAINBUDS_AM_MIN_EXP (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.amMinExp())
 
-        double amMaxBri();
-    #define SP_GRAINBUDS_AM_MAX_BRI (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.amMaxBri())
+    double amMaxBri();
+#define SP_GRAINBUDS_AM_MAX_BRI (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.amMaxBri())
 
-        double amMinBri();
-    #define SP_GRAINBUDS_AM_MIN_BRI (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.amMinBri())
+    double amMinBri();
+#define SP_GRAINBUDS_AM_MIN_BRI (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.amMinBri())
 
     void settingReset();
 

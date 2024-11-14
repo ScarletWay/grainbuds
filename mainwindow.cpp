@@ -73,7 +73,7 @@ void GX_STDC MainWindow::OnFrameCallbackFun(GX_FRAME_CALLBACK_PARAM* pFrame)
 float calcLight(cv::Mat img)
 {
     // 定义截取区域
-    cv::Rect region_of_interest(1208, 324, 32, 32); // x, y, width, height
+    cv::Rect region_of_interest(SP_GRAINBUDS_BRI_X_POINT, SP_GRAINBUDS_BRI_Y_POINT, 32, 32); // x, y, width, height
     // 截取图像的一部分
     cv::Mat image = img(region_of_interest);
     cv::Mat imgGray;
@@ -370,9 +370,19 @@ GX_STATUS MainWindow::openDevice(int no_)
         if(stat == GX_STATUS_SUCCESS)
             SP_LOG_INFO("预估带宽:" + QString::number(nValue));
 
-        // Send software trigger
-        //status = GXSendCommand(hDevice, GX_COMMAND_TRIGGER_SOFTWARE);
-        //GX_VERIFY(status);
+        //设置曝光
+        stat = GXSetFloat(_hDevice[0], GX_FLOAT_EXPOSURE_TIME,SP_GRAINBUDS_AM_EXP);
+        if(stat != GX_STATUS_SUCCESS)
+        {
+            SP_LOG_WARN("设置曝光失败");
+        }
+
+        //设置增益
+        stat = GXSetFloat(_hDevice[0], GX_FLOAT_GAIN,SP_GRAINBUDS_AM_GAIN);
+        if(stat != GX_STATUS_SUCCESS)
+        {
+            SP_LOG_WARN("设置增益失败");
+        }
 
         //注册图像处理回调函数
         if(no_ == 0)
@@ -508,11 +518,11 @@ void MainWindow::updateLogPath()
         _logger->removeAllAppenders();
         //控制日志文本格式
         Log4Qt::PatternLayout * lay=new Log4Qt::PatternLayout(Log4Qt::PatternLayout::TTCC_CONVERSION_PATTERN);
-        lay->setConversionPattern("%-d{yyyy-MM-dd HH:mm:ss} [%c]-[%p] %m%n");
+        lay->setConversionPattern("%-d{MM-dd HH:mm:ss.zzz} [%c]-[%p] %m%n");
         lay->activateOptions();
 
         //控制日志输出方式，控制台、文件、日滚动等
-        Log4Qt::DailyRollingFileAppender* apend= new Log4Qt::DailyRollingFileAppender(lay,path+"/front.log","yyyy-MM-dd'.log'");
+        Log4Qt::DailyRollingFileAppender* apend= new Log4Qt::DailyRollingFileAppender(lay,path+"/xm.log","yyyy-MM-dd'.log'");
         apend->setAppendFile(true);
         apend->activateOptions();
         _logger->addAppender(apend);
@@ -1361,7 +1371,6 @@ void MainWindow::slotShowImage(GX_FRAME_CALLBACK_PARAM &pf)
         {
             setExp(AM, mat);
         }
-
         if (_saveOption != SAVE_FILE_OPTION::NO_FILE)
         {
             cv::imwrite(fileName.toStdString(),mat);
@@ -1433,6 +1442,7 @@ void MainWindow::handleTestAlgo()
 
 void MainWindow::findCamera()
 {
+    SP_LOG_DEBUG("find camera");
     GX_STATUS status = GXUpdateDeviceList(&_nDeviceNum, 1000);
     if ((status != GX_STATUS_SUCCESS)||(_nDeviceNum < _needCamCnt))
     {
@@ -1727,7 +1737,7 @@ bool MainWindow::setExp(ALGO_TYPE t_,cv::Mat& mat)
                 status = GXSetFloat(_hDevice[0], GX_FLOAT_EXPOSURE_TIME,exp);
                 if(status != GX_STATUS_SUCCESS)
                 {
-                    SP_LOG_WARN("设置增益失败");
+                    SP_LOG_WARN("设置曝光失败");
                 }
                 else
                     _curExp = exp;

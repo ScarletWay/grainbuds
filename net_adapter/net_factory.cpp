@@ -34,6 +34,9 @@ net_adapter * net_Factory::makeNetAdapterInstance(NET_ADAPTER_TYPE code_)
     case NET_ADAPTER_TYPE::HTTP:
         _currentAdapter = new net_http();
         break;
+    case NET_ADAPTER_TYPE::TCP_CLIENT:
+        _currentAdapter = new net_TcpClient();
+        break;
     default:
         break;
     }

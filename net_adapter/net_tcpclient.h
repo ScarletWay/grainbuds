@@ -11,10 +11,12 @@
 
 #include <QTcpSocket>
 #include "stable.h"
+#include <net_adapter/net_adapter.h>
+#include <net_adapter/net_parameter.h>
 
-namespace Speedpro { namespace Venus { namespace GrainBuds {
+namespace Speedpro { namespace Venus { namespace Adapter {
 
-class net_TcpClient :public QObject
+class net_TcpClient :public net_adapter
 {
     Q_OBJECT
 
@@ -24,23 +26,22 @@ public:
     void write(const QByteArray &);
     bool connectToServer();
     bool isConnected() { return _isConnected; }
+    void setTotalElec(){_totalElec = true;}
 
-signals:
-    void recvData(QByteArray);
-    void connectStatus(bool);
 public slots:
-//    void execute(const net_parameter &);
+    void execute(const Speedpro::Venus::Adapter::net_parameter &);
     void initObject();
     void init();
+    void init(const net_parameter &);
 
 private slots:
     void readyRead();
-    void connected();
     void stateChanged(QAbstractSocket::SocketState);
 private :
     QTcpSocket * _socket = nullptr;
     bool         _isConnected = false;
     QTimer *     _reConnTimer;
+    bool         _totalElec = false;
 };
 
 } } }

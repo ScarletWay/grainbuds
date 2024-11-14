@@ -47,7 +47,10 @@
 //1.1.0924.1 存图添加算法报警标志位
 //1.1.0926 保存内存图
 //1.1.1011 修改modbus通讯默认超时时间
-#define CURRENTVERSION "1.1.1011"
+//1.1.1023 增加曝光设置的功能，修改modbus通讯bug
+//1.1.1104 增加亮度异常报警、算法参数上传、写日志等功能
+//1.1.1114 修改-3,-4以及空料的等级处理
+#define CURRENTVERSION "1.1.1114"
 char * VERSION;
 
 int logLvl = 0; // 0 means no log

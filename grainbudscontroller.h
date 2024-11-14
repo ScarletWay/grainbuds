@@ -83,6 +83,7 @@ enum APP_ALARM_TYPE
     QUALITY_UNUSUAL = 244,
     INCOMP_FRAME = 245,
     TRIG_ERR = 246,
+    LIGHT_ERR = 247,
 };
 
 #define Err_Result (0xffffffff)
@@ -139,6 +140,7 @@ signals:
     void getDevVerFromDB(QString);
     void lostImage(GX_FRAME_CALLBACK_PARAM &);
     void setExp(ALGO_TYPE);
+    void readElec(const net_parameter &);
 
 public slots:
     void init();
@@ -170,6 +172,9 @@ private slots:
     void plcConnectState(bool);
     void handleSaveImg(const net_result &);
     void handleTrigCntCalc();
+    void getElecMeterData();
+    void handleReadElec(const net_result & r_);
+    void elecConnectState(bool);
 
 private:
     void reset();
@@ -180,6 +185,7 @@ private:
     bool ipToLineName(QString);
     void uploadDashBoardMsg(QJsonArray &);
     void writeHeartBeat();
+    float calcAvgBri(ALGO_TYPE);
 
 private:
     algoAdapter * algo_ac = nullptr;
@@ -234,6 +240,7 @@ private:
     net_module * _netUdp = nullptr;
     net_module * _netFtp = nullptr;
     net_module * _netHttp = nullptr;
+    net_module * _netTcpClient = nullptr;
     QTimer * _getCmdTimer = nullptr;
     QTimer * _findAllDevTimer = nullptr;
     bool    _waitTrigSync = true;
@@ -274,6 +281,13 @@ private:
     QList<int> _bowResList;
     int _contResMate = 0;
     bool _setExpMode = false;
+    QList<float>    _amBriList;
+    QTimer * _readElecMeterTimer = nullptr;
+    int _lastElecIndex = -1;
+    int _elecIndex = 0;
+    bool _isPlcOnline = false;
+    int _readAutmElecFailCnt = 0;
+    int _lastElecMeter[2];
 };
 
 } } }

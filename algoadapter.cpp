@@ -351,7 +351,8 @@ void algoAdapter::callAlgo(FRAME_MSG & pframe)
         {
             tmp.copyTo(mat);
         }
-#if 1
+
+#if 0
         QString fileName = "/run/user/1000/" + SP_GRAINBUDS_CHAIN_NAME;
         switch (pframe.type) {
         case AM:
@@ -406,7 +407,9 @@ void algoAdapter::callAlgo(FRAME_MSG & pframe)
         }
         else
         {
-            ret = _ac->doNext(mat, f);
+            cv::Mat result;
+            mat.convertTo(result,-1,SP_GRAINBUDS_COEF);
+            ret = _ac->doNext(result, f);
         }
         if (ret == 0)
         {
@@ -414,7 +417,6 @@ void algoAdapter::callAlgo(FRAME_MSG & pframe)
         }
         else
             res.lvl = ret;
-        res.lvl = 0;
         SP_LOG_INFO("ac lvl is:" + QString::number(res.lvl));
     }
         break;

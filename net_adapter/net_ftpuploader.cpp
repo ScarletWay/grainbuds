@@ -40,161 +40,161 @@ void net_FtpUploader::init(const net_parameter &)
 
 void net_FtpUploader::initObject()
 {
-//    _qFtp= new QFtp();
-//    connect(_qFtp,&QFtp::stateChanged,this,&net_FtpUploader::ftp_stateChanged);
-//    connect(_qFtp,&QFtp::listInfo,this,&net_FtpUploader::ftp_listInfo);
-//    connect(_qFtp,&QFtp::commandStarted,this,&net_FtpUploader::ftp_commandStarted);
-//    connect(_qFtp,&QFtp::commandFinished,this,&net_FtpUploader::ftp_commandFinished);
+    //    _qFtp= new QFtp();
+    //    connect(_qFtp,&QFtp::stateChanged,this,&net_FtpUploader::ftp_stateChanged);
+    //    connect(_qFtp,&QFtp::listInfo,this,&net_FtpUploader::ftp_listInfo);
+    //    connect(_qFtp,&QFtp::commandStarted,this,&net_FtpUploader::ftp_commandStarted);
+    //    connect(_qFtp,&QFtp::commandFinished,this,&net_FtpUploader::ftp_commandFinished);
 
 
-//    _totalTryTimes = 0;
-//    _qFtp->connectToHost(SP_AUTUMNBEGINS_FTP_IP);
-//    while(!b_connect_finished)  			// while循环用来等待执行完成或者判断执行失败
-//    {
-//        ++_totalTryTimes;
-//        QApplication::processEvents();		// 用来保证槽函数可以执行到槽函数
-//        usleep(100 * 1000);
+    //    _totalTryTimes = 0;
+    //    _qFtp->connectToHost(SP_AUTUMNBEGINS_FTP_IP);
+    //    while(!b_connect_finished)  			// while循环用来等待执行完成或者判断执行失败
+    //    {
+    //        ++_totalTryTimes;
+    //        QApplication::processEvents();		// 用来保证槽函数可以执行到槽函数
+    //        usleep(100 * 1000);
 
-//        if(_totalTryTimes >= 60)
-//        {
-//            //            resetFtp();						// 用来重置QFtp保证下次可以重新访问，执行操作
-//            _totalTryTimes = 0;
-//            SP_LOG_INFO(QString("connect ftp faile"));
-//            return ;
-//        }
-//    }
+    //        if(_totalTryTimes >= 60)
+    //        {
+    //            //            resetFtp();						// 用来重置QFtp保证下次可以重新访问，执行操作
+    //            _totalTryTimes = 0;
+    //            SP_LOG_INFO(QString("connect ftp faile"));
+    //            return ;
+    //        }
+    //    }
 
-//    _totalTryTimes = 0;
-//    _qFtp->login(SP_AUTUMNBEGINS_FTP_USER, SP_AUTUMNBEGINS_FTP_PASSWD);
-//    while(!b_login_finished)
-//    {
-//        ++_totalTryTimes;
-//        QApplication::processEvents();
-//        usleep(100000);
+    //    _totalTryTimes = 0;
+    //    _qFtp->login(SP_AUTUMNBEGINS_FTP_USER, SP_AUTUMNBEGINS_FTP_PASSWD);
+    //    while(!b_login_finished)
+    //    {
+    //        ++_totalTryTimes;
+    //        QApplication::processEvents();
+    //        usleep(100000);
 
-//        if(_totalTryTimes >= 60)
-//        {
-//            //            resetFtp();
-//            _totalTryTimes = 0;
-//            SP_LOG_INFO(QString("login Ftp fail"));
-//            return;
-//        }
-//    }
+    //        if(_totalTryTimes >= 60)
+    //        {
+    //            //            resetFtp();
+    //            _totalTryTimes = 0;
+    //            SP_LOG_INFO(QString("login Ftp fail"));
+    //            return;
+    //        }
+    //    }
 
-//    //build line
-//    if(!_lineName.isEmpty())
-//    {
-//        //list line dir
-//        _totalTryTimes = 0;
-//        _qFtp->list(STR_LIST_LINE);
-//        while(!b_list_finished)
-//        {
-//            ++_totalTryTimes;
-//            QApplication::processEvents();
-//            usleep(100000);
+    //    //build line
+    //    if(!_lineName.isEmpty())
+    //    {
+    //        //list line dir
+    //        _totalTryTimes = 0;
+    //        _qFtp->list(STR_LIST_LINE);
+    //        while(!b_list_finished)
+    //        {
+    //            ++_totalTryTimes;
+    //            QApplication::processEvents();
+    //            usleep(100000);
 
-//            if(_totalTryTimes >= 60)
-//            {
-//                //            resetFtp();
-//                _totalTryTimes = 0;
-//                SP_LOG_INFO(QString("list dir fail"));
-//                return;
-//            }
-//        }
+    //            if(_totalTryTimes >= 60)
+    //            {
+    //                //            resetFtp();
+    //                _totalTryTimes = 0;
+    //                SP_LOG_INFO(QString("list dir fail"));
+    //                return;
+    //            }
+    //        }
 
-//        if(!_dirList.contains(_lineName))
-//        {
-//            b_creatdir = false;
-//            b_creatdir_finished = false;
-//            _qFtp->mkdir(QString(STR_LIST_LINE) + _lineName);
-//            while(!b_creatdir_finished)
-//            {
-//                ++_totalTryTimes;
-//                QApplication::processEvents();
-//                usleep(100000);
+    //        if(!_dirList.contains(_lineName))
+    //        {
+    //            b_creatdir = false;
+    //            b_creatdir_finished = false;
+    //            _qFtp->mkdir(QString(STR_LIST_LINE) + _lineName);
+    //            while(!b_creatdir_finished)
+    //            {
+    //                ++_totalTryTimes;
+    //                QApplication::processEvents();
+    //                usleep(100000);
 
-//                if(_totalTryTimes >= 60)
-//                {
-//                    //            resetFtp();
-//                    _totalTryTimes = 0;
-//                    SP_LOG_INFO(QString("ftp 创建line目录失败"));
-//                    return;
-//                }
-//            }
-//        }
+    //                if(_totalTryTimes >= 60)
+    //                {
+    //                    //            resetFtp();
+    //                    _totalTryTimes = 0;
+    //                    SP_LOG_INFO(QString("ftp 创建line目录失败"));
+    //                    return;
+    //                }
+    //            }
+    //        }
 
-//        QString folderName = QDateTime::currentDateTime().toString("yyyyMMdd");
-//        QString uploadPath = QString(STR_UPLOAD_PATH).arg(_lineName).arg(folderName);
-//        if(_curFolderName != folderName)
-//        {
-//            //list picture dir
-//            _totalTryTimes = 0;
-//            b_list_finished = false;
-//            _qFtp->list(QString(STR_LIST_PIC_PATH).arg(_lineName));
-//            while(!b_list_finished)
-//            {
-//                ++_totalTryTimes;
-//                QApplication::processEvents();
-//                usleep(100000);
+    //        QString folderName = QDateTime::currentDateTime().toString("yyyyMMdd");
+    //        QString uploadPath = QString(STR_UPLOAD_PATH).arg(_lineName).arg(folderName);
+    //        if(_curFolderName != folderName)
+    //        {
+    //            //list picture dir
+    //            _totalTryTimes = 0;
+    //            b_list_finished = false;
+    //            _qFtp->list(QString(STR_LIST_PIC_PATH).arg(_lineName));
+    //            while(!b_list_finished)
+    //            {
+    //                ++_totalTryTimes;
+    //                QApplication::processEvents();
+    //                usleep(100000);
 
-//                if(_totalTryTimes >= 60)
-//                {
-//                    //            resetFtp();
-//                    _totalTryTimes = 0;
-//                    SP_LOG_INFO(QString("list dir fail"));
-//                    return;
-//                }
-//            }
+    //                if(_totalTryTimes >= 60)
+    //                {
+    //                    //            resetFtp();
+    //                    _totalTryTimes = 0;
+    //                    SP_LOG_INFO(QString("list dir fail"));
+    //                    return;
+    //                }
+    //            }
 
-//            if(!_dirList.contains(folderName))
-//            {
-//                _totalTryTimes = 0;
-//                b_creatdir_finished = false;
-//                _qFtp->mkdir(uploadPath);
-//                while(!b_creatdir_finished)
-//                {
-//                    ++_totalTryTimes;
-//                    QApplication::processEvents();
-//                    usleep(100000);
+    //            if(!_dirList.contains(folderName))
+    //            {
+    //                _totalTryTimes = 0;
+    //                b_creatdir_finished = false;
+    //                _qFtp->mkdir(uploadPath);
+    //                while(!b_creatdir_finished)
+    //                {
+    //                    ++_totalTryTimes;
+    //                    QApplication::processEvents();
+    //                    usleep(100000);
 
-//                    if(_totalTryTimes >= 60)
-//                    {
-//                        //            resetFtp();
-//                        _totalTryTimes = 0;
-//                        SP_LOG_INFO(QString("ftp 创建目录失败"));
-//                        return;
-//                    }
-//                }
-//            }
-//            _curFolderName = folderName;
-//        }
-//    }
+    //                    if(_totalTryTimes >= 60)
+    //                    {
+    //                        //            resetFtp();
+    //                        _totalTryTimes = 0;
+    //                        SP_LOG_INFO(QString("ftp 创建目录失败"));
+    //                        return;
+    //                    }
+    //                }
+    //            }
+    //            _curFolderName = folderName;
+    //        }
+    //    }
 
 
-//    resetCount();
-//    _ip = SP_AUTUMNBEGINS_FTP_IP;
-//    QString user = SP_AUTUMNBEGINS_FTP_USER;
-//    QString pass = SP_AUTUMNBEGINS_FTP_PASSWD;
+    //    resetCount();
+    //    _ip = SP_AUTUMNBEGINS_FTP_IP;
+    //    QString user = SP_AUTUMNBEGINS_FTP_USER;
+    //    QString pass = SP_AUTUMNBEGINS_FTP_PASSWD;
 
-//    _url = QUrl();
-//    _url.setScheme("ftp");
-//    _url.setPort(21);
-//    _url.setHost(_ip);
-//    _url.setUserName(user);
-//    _url.setPassword(pass);
+    //    _url = QUrl();
+    //    _url.setScheme("ftp");
+    //    _url.setPort(21);
+    //    _url.setHost(_ip);
+    //    _url.setUserName(user);
+    //    _url.setPassword(pass);
 
-//    //    SP_LOG_INFO("ftp setting:" + _ip + user + pass);
+    //    //    SP_LOG_INFO("ftp setting:" + _ip + user + pass);
 
-//    _nam=new QNetworkAccessManager();
-//    connect(_nam, &QNetworkAccessManager::finished, this, &net_FtpUploader::uploadDone);
-//    SP_LOG_INFO(QString("Thread object is started: %0 ").arg(this->metaObject()->className()));
+    //    _nam=new QNetworkAccessManager();
+    //    connect(_nam, &QNetworkAccessManager::finished, this, &net_FtpUploader::uploadDone);
+    //    SP_LOG_INFO(QString("Thread object is started: %0 ").arg(this->metaObject()->className()));
 }
 
 void net_FtpUploader::execute(const net_parameter & p_)
 {
     switch (p_.action()) {
     case NET_ACTIONS::RESET_COUNT:
-//        resetCount();
+        //        resetCount();
         break;
     case NET_ACTIONS::SAVE_IMAGE:
     {
@@ -205,28 +205,28 @@ void net_FtpUploader::execute(const net_parameter & p_)
         {
             QString folderName = img.time.toString("yyyyMMdd");
             QString uploadPath = QString(SMB_UPLOAD_PATH).arg(img.lineName).arg(SP_GRAINBUDS_CHAIN_NAME).arg(folderName).arg(QString(fn_type_map[img.type]));
-//            QString fileName;
-//            fileName = uploadPath + img.time.toString("hh_mm_ss.zzz") + "-" + QString(fn_type_map[img.type]) + ".tif";
-//            if(isDirExist(uploadPath))
-//            {
-//                cv::Mat mat;// = new Mat;
-//                cv::Mat tmp(img.height, img.width, CV_8UC1, (void*)img.imgdata);
-//                if (img.nPixelFormat == GX_PIXEL_FORMAT_BAYER_RG8)
-//                {
-//                    cv::cvtColor(tmp, mat, cv::COLOR_BayerRG2RGB);
-//                }
-//                else if (img.nPixelFormat == GX_PIXEL_FORMAT_BAYER_GB8)
-//                {
-//                    cv::cvtColor(tmp, mat, cv::COLOR_BayerGB2RGB);
-//                }
-//                else
-//                {
-//                    tmp.copyTo(mat);
-//                }
-//                cv::imwrite(fileName.toStdString(),mat);
-//            }
-//            else
-//                SP_LOG_WARN("远程图像文件夹创建失败");
+            //            QString fileName;
+            //            fileName = uploadPath + img.time.toString("hh_mm_ss.zzz") + "-" + QString(fn_type_map[img.type]) + ".tif";
+            //            if(isDirExist(uploadPath))
+            //            {
+            //                cv::Mat mat;// = new Mat;
+            //                cv::Mat tmp(img.height, img.width, CV_8UC1, (void*)img.imgdata);
+            //                if (img.nPixelFormat == GX_PIXEL_FORMAT_BAYER_RG8)
+            //                {
+            //                    cv::cvtColor(tmp, mat, cv::COLOR_BayerRG2RGB);
+            //                }
+            //                else if (img.nPixelFormat == GX_PIXEL_FORMAT_BAYER_GB8)
+            //                {
+            //                    cv::cvtColor(tmp, mat, cv::COLOR_BayerGB2RGB);
+            //                }
+            //                else
+            //                {
+            //                    tmp.copyTo(mat);
+            //                }
+            //                cv::imwrite(fileName.toStdString(),mat);
+            //            }
+            //            else
+            //                SP_LOG_WARN("远程图像文件夹创建失败");
 
             if(isDirExist(uploadPath))
             {
@@ -636,7 +636,14 @@ void net_FtpUploader::writePic(QString path,ImageInfo img_)
     {
         tmp.copyTo(mat);
     }
-    cv::imwrite(fileName.toStdString(),mat);
+    if(img_.type == 2)
+    {
+        cv::Mat result;
+        mat.convertTo(result,-1,SP_GRAINBUDS_COEF);
+        cv::imwrite(fileName.toStdString(),result);
+    }
+    else
+        cv::imwrite(fileName.toStdString(),mat);
 }
 
 

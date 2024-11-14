@@ -432,15 +432,109 @@ double GrainBudsSetting::amMinBri()
     return getSetting("Camera","amMinBri").toDouble();
 }
 
+double GrainBudsSetting::amExp()
+{
+    return _settings->value("amExp",1).toDouble();
+}
+
 void GrainBudsSetting::setAmExp(double v_)
 {
     _settings->setValue("amExp", v_);
+}
+
+
+double GrainBudsSetting::amGain()
+{
+    return _settings->value("amGain",1).toDouble();
 }
 
 void GrainBudsSetting::setAmGain(double v_)
 {
     _settings->setValue("amGain", v_);
 }
+
+float GrainBudsSetting::amLightMaxBri()
+{
+    return _settings->value("amLightMaxBri",80).toFloat();
+}
+
+float GrainBudsSetting::amLightMinBri()
+{
+    return _settings->value("amLightMinBri",20).toFloat();
+}
+
+int GrainBudsSetting::briCalcCnt()
+{
+    return _settings->value("briCalcCnt",50).toInt();
+}
+
+QString GrainBudsSetting::elecMeterServer()
+{
+    return _settings->value("elecMeterServer","").toString();
+}
+
+int GrainBudsSetting::elecMeterPort()
+{
+    return _settings->value("elecMeterPort",0).toInt();
+}
+
+int GrainBudsSetting::uploadElec()
+{
+    return _settings->value("uploadElec",0).toInt();
+}
+
+void GrainBudsSetting::setUploadElec(int v_)
+{
+    _settings->setValue("uploadElec", v_);
+    _settings->sync();
+}
+
+int GrainBudsSetting::devElec()
+{
+    return _settings->value("devElec",0).toInt();
+}
+
+void GrainBudsSetting::setDevElec(int v_)
+{
+    _settings->setValue("devElec", v_);
+    _settings->sync();
+}
+
+int GrainBudsSetting::briXpoint()
+{
+    return _settings->value("briXpoint",0).toInt();
+}
+
+int GrainBudsSetting::briYpoint()
+{
+    return _settings->value("briYpoint",0).toInt();
+}
+
+float GrainBudsSetting::frontLightMinBri()
+{
+    return _settings->value("frontLightMinBri",0).toInt();
+}
+
+float GrainBudsSetting::frontLightMaxBri()
+{
+    return _settings->value("frontLightMaxBri",0).toInt();
+}
+
+float GrainBudsSetting::backLightMinBri()
+{
+    return _settings->value("backLightMinBri",0).toInt();
+}
+
+float GrainBudsSetting::backLightMaxBri()
+{
+    return _settings->value("backLightMaxBri",0).toInt();
+}
+
+double GrainBudsSetting::coef()
+{
+    return _settings->value("coef",0).toDouble();
+}
+
 
 
 

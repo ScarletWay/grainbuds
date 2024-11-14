@@ -42,6 +42,7 @@
 #include "grainbudssetting.h"
 #include <log4qt/inc.h>
 #include "spdiroperation.h"
+#include "mbcrc.h"
 
 //#define SP_PRINTSTD(s) std::cout << s.toStdString() << std::endl
 //#define SP_PRINT(s) if(logLvl > 0) std::cout << ((QTime::currentTime().toString("hh:mm:ss.zzz") + " Thread ID:0x" + QString::number((long)(QThread::currentThreadId()), 16) + "  " +s).toStdString()) << std::endl;

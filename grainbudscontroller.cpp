@@ -117,6 +117,14 @@ void GrainBudsController::reset()
     for(int i = 0; i < SP_GRAINBUDS_BOW_OFFSET_CNT + SP_GRAINBUDS_CAM_OFFSET_CNT; i++)
         _bowResList.append(0);
     _contResMate = 0;
+
+    //发送复位完成信号
+    //打开背光
+    net_parameter netp(NET_ACTIONS::RESET_FINISH, CALLER::PROC_CTL);
+    emit executeModbusDate(netp);
+
+    //清除之前保存的亮度
+    _amBriList.clear();
 }
 
 void GrainBudsController::resetQueue()
@@ -206,12 +214,57 @@ void GrainBudsController::init()
     _trigCalcTimer->setInterval(50);
     connect(_trigCalcTimer,&QTimer::timeout,this,&GrainBudsController::handleTrigCntCalc);
     connect(this,&GrainBudsController::lostImage,this,&GrainBudsController::handleNewImage);
+
+    if(SP_GRAINBUDS_CHAIN_NAME == "LF")
+    {
+        _netTcpClient = new net_module(NET_ADAPTER_TYPE::TCP_CLIENT, QThread::Priority::IdlePriority);
+        connect(_netTcpClient, &net_module::result, this, &GrainBudsController::handleReadElec);
+        connect(this,&GrainBudsController::readElec,_netTcpClient,&net_module::execute);
+        connect(_netTcpClient,&net_module::connectState,this,&GrainBudsController::elecConnectState);
+        net_parameter netTcp(NET_ACTIONS::RECONNECT_TCP, CALLER::PROC_CTL);
+        emit readElec(netTcp);
+        //read elec meter
+        _lastElecMeter[0] = SP_GRAINBUDS_UPLOAD_ELEC;
+        _lastElecMeter[1] = SP_GRAINBUDS_DEV_ELEC;
+        _readElecMeterTimer = new QTimer;
+        connect(_readElecMeterTimer,&QTimer::timeout,this,&GrainBudsController::getElecMeterData);
+    }
 }
 
 void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
 {
+    _algoAlarm = APP_ALARM_TYPE::NO_ALARM;
     if(r_.type == ALGO_TYPE::AM)
     {
+        if(r_.level > -1)
+        {
+            _amBriList.append(r_.res.mark[0]);
+            SP_LOG_INFO("am bri is:" + QString::number(r_.res.mark[0]));
+            //如果亮度个数大于计算的个数，先将第一个亮度值移除，再添加最新的亮度值，计算平均亮度
+            if(_amBriList.count() > SP_GRAINBUDS_BRI_CALC_CNT)
+            {
+                _amBriList.removeFirst();
+                float avgBri = calcAvgBri(ALGO_TYPE::AM);
+                SP_LOG_INFO("avgBri is:" + QString::number(avgBri));
+                if(avgBri > SP_GRAINBUDS_AM_LIGHT_MAX_BRI || avgBri < SP_GRAINBUDS_AM_LIGHT_MIN_BRI)
+                {
+                    SP_LOG_INFO(QString::number(SP_GRAINBUDS_AM_LIGHT_MAX_BRI));
+                    SP_LOG_INFO(QString::number(SP_GRAINBUDS_AM_LIGHT_MIN_BRI));
+                    SP_LOG_INFO("alarm avgBri:" + QString::number(avgBri));
+                    _algoAlarm = APP_ALARM_TYPE::LIGHT_ERR;
+                    if(_camAlarm == NO_ALARM)
+                    {
+                        QByteArray data;
+                        data.append(_algoAlarm);
+                        net_parameter netp(NET_ACTIONS::FRONT_ALARM, CALLER::PROC_CTL);
+                        netp.setValue(NET_PARAS::ALARM_MSG,data);
+                        //                        emit executeModbusDate(netp);
+                    }
+                    _amBriList.clear();
+                }
+            }
+        }
+
         if(r_.res.stat & 0x8)
         {
             _contResMate++;
@@ -294,7 +347,7 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
             }
         }
 
-        if(SP_GRAINBUDS_SAVE_ALL_PIC || (SP_GRAINBUDS_SAVE_ERR_PIC_BY_TRIG && (r_.level != 0 && r_.level != -2)))
+        if(r_.level != -2 && (SP_GRAINBUDS_SAVE_ALL_PIC || (SP_GRAINBUDS_SAVE_ERR_PIC_BY_TRIG && (r_.level != 0 && r_.level != -2))))
         {
             FRAME_MSG fmp = _amImgList.takeFirst();
             img.width = fmp.nWidth;
@@ -318,7 +371,7 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
         break;
     case ALGO_TYPE::AC:
         _aclvlList.append(r_);
-        if(SP_GRAINBUDS_SAVE_ALL_PIC || (SP_GRAINBUDS_SAVE_ERR_PIC_BY_TRIG && (r_.level != 0 && r_.level != -2)))
+        if(r_.level != -2 && (SP_GRAINBUDS_SAVE_ALL_PIC || (SP_GRAINBUDS_SAVE_ERR_PIC_BY_TRIG && (r_.level != 0 && r_.level != -2))))
         {
             FRAME_MSG fmp = _acImgList.takeFirst();
             img.width = fmp.nWidth;
@@ -364,23 +417,25 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
         while(!_amlvlList.isEmpty() && !_aclvlList.isEmpty())
         {
             int lvl = 3;
-            int lvl_am = _amlvlList.takeFirst().level;
+            GrainBudsResult amRes = _amlvlList.takeFirst();
+            int lvl_am = amRes.level;
             int lvl_ac = _aclvlList.takeFirst().level;
+//            lvl_ac = 0;//ac相机临时不启用，全是好料
 
-            if(lvl_am < -1)
-                lvl_am = 4;
-            else if(lvl_am < 0)
+            if(lvl_am < -2)//-4,-3都变为空料，不做处理，不做统计
+                lvl_am = -2;
+            else if(lvl_am == -1)//-1是不良品
                 lvl_am = 3;
 
-            if(lvl_ac < -1)
-                lvl_ac = 4;
-            else if(lvl_ac < 0)
+            if(lvl_ac < -2)//-4,-3都变为空料，不做处理，不做统计
+                lvl_ac = -2;
+            else if(lvl_ac == -1)//-1是不良品
                 lvl_ac = 3;
 
             lvl = std::max(lvl_am,lvl_ac);
             if(lvl == 0)
                 lvl = 0;
-            else if(lvl == 4)
+            else if(lvl == -2)
                 lvl = 3;
             else
                 lvl = 2;
@@ -393,6 +448,31 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
             emit executeModbusDate(netp);
             //将等级添加到算法结果队列
             _algoResList.append(lvl);
+
+
+            //上传数据到influxdb
+            QJsonArray dataArray;
+            QJsonObject dataObj;
+
+            dataObj.insert("pname", "LVL-0-0");
+            dataObj.insert("pvalue", amRes.level);
+            dataArray.append(dataObj);
+            if(amRes.level > 0)//上传am等级
+            {
+                //上传ＡＭ亮度
+                dataObj.insert("pname", "AM-GVAL");
+                dataObj.insert("pvalue", r_.res.mark[0]);
+                dataArray.append(dataObj);
+                //上传算法参数
+                for(int i = 0; i < _bldFeatNameList.count(); i++)
+                {
+                    dataObj.insert("pname", "AM-lvl-" + _bldFeatNameList[i]);
+                    dataObj.insert("pvalue", amRes.res.grd[i]);
+                    dataArray.append(dataObj);
+                }
+            }
+            uploadDashBoardMsg(dataArray);
+
         }
     }
 }
@@ -489,6 +569,8 @@ void GrainBudsController::socketDisconnect()
 
 void GrainBudsController::handleNewImage(GX_FRAME_CALLBACK_PARAM& pframe)
 {
+    if(_setExpMode)//设置曝光模式下，直接返回，不调用算法
+        return;
     //copy image
     int picSize = pframe.nWidth * pframe.nHeight;
     void * p = new char[ picSize];
@@ -863,10 +945,11 @@ void GrainBudsController::handleNetwork(const net_result & r_)
         uint16_t cmd;
         r_.getValue(NET_RESULTS::NET_RES_FRONT_CMD, cmd);
         SP_LOG_DEBUG("cmd is:0x" + QString::number(cmd,16));
-        if(cmd & 0x1)
+        if(cmd & 0x20)//bit5是设置位
         {
             if(!_setExpMode)
             {
+                SP_LOG_INFO("进入设置模式");
                 _setExpMode = true;
                 //打开背光
                 net_parameter netp(NET_ACTIONS::OPEN_AM_LIGHT, CALLER::PROC_CTL);
@@ -879,12 +962,13 @@ void GrainBudsController::handleNetwork(const net_result & r_)
                 net_parameter netp1(NET_ACTIONS::SET_EXP_MODE_STAT, CALLER::PROC_CTL);
                 netp1.setValue(NET_PARAS::EXP_MODE_STAT,data);
                 emit executeModbusDate(netp1);
-
+                //调整曝光
                 emit setExp(AM);
             }
         }
-        switch (cmd) {
-        case 1:
+
+        if(cmd & 0x10)
+        {
             SP_LOG_DEBUG("复位");
             _algoResetFinish = false;
             emit newMessage(GRAINBUDS_MSGCODE::RESET_SYSTEM, "");
@@ -898,12 +982,6 @@ void GrainBudsController::handleNetwork(const net_result & r_)
                 _resetFinish = false;
                 SP_LOG_INFO("复位中...");
             }
-            break;
-        case 2:
-            SP_LOG_DEBUG("抓取就绪");
-        default:
-
-            break;
         }
     }
     else if(r_.hasContent(NET_RESULTS::NET_RES_FRONT_TRIG))
@@ -916,6 +994,7 @@ void GrainBudsController::handleNetwork(const net_result & r_)
 
     if(isTimeOut)
     {
+        _isPlcOnline = false;
         _continusQueryStatTimeOut++;
         if(_continusQueryStatTimeOut > _maxTimeOutCnt)
         {
@@ -925,7 +1004,10 @@ void GrainBudsController::handleNetwork(const net_result & r_)
         }
     }
     else
+    {
+        _isPlcOnline = true;
         _continusQueryStatTimeOut = 0;
+    }
 }
 
 void GrainBudsController::plcConnectState(bool state)
@@ -937,12 +1019,14 @@ void GrainBudsController::plcConnectState(bool state)
         _getCmdTimer->start();
         _continusQueryStatTimeOut = 0;
         _findAllDevTimer->stop();
+        _isPlcOnline = true;
     }
     else
     {
         _getCmdTimer->stop();
         _findAllDevTimer->start();
         _plcAddr = -1;
+        _isPlcOnline = false;
     }
 }
 
@@ -1170,6 +1254,7 @@ void GrainBudsController::uploadDashBoardMsg(QJsonArray & dataArray)
 
 void GrainBudsController::handleSetExpFinish(ALGO_TYPE type_,bool v_)
 {
+    SP_LOG_INFO("关闭设置模式");
     _setExpMode = false;
     //关闭背光
     net_parameter netp(NET_ACTIONS::CLOSE_AM_LIGHT, CALLER::PROC_CTL);
@@ -1192,6 +1277,204 @@ void GrainBudsController::handleSetExpFinish(ALGO_TYPE type_,bool v_)
     emit executeModbusDate(netp1);
 }
 
+float GrainBudsController::calcAvgBri(ALGO_TYPE t_)
+{
+    float totalBri = 0;
+    switch (t_) {
+    case ALGO_TYPE::AM:
+        foreach (float v, _amBriList) {
+            totalBri += v;
+        }
+        break;
+    default:
+        break;
+    }
+    return totalBri / _amBriList.count();
+}
+
+void GrainBudsController::getElecMeterData()
+{
+    net_parameter netp(NET_ACTIONS::READ_ELECT_METER, CALLER::PROC_CTL);
+    QByteArray data;
+    if(_isPlcOnline)
+    {
+        if(_lastElecIndex == _elecIndex)
+        {
+            _readAutmElecFailCnt++;
+            if(_readAutmElecFailCnt == 5)
+            {
+                QJsonArray dataArray;
+                QJsonObject dataObj;
+                int errNo = 0;
+                QString errName;
+                switch (_elecIndex) {
+                case 0:
+                    errNo = 9001;
+                    //                    errName = ipc_num_name_map[errNo];
+                    break;
+                case 1:
+                    errNo = 9002;
+                    //                    errName = ipc_num_name_map[errNo];
+                    break;
+                case 2:
+                    errNo = 9003;
+                    //                    errName = ipc_num_name_map[errNo];
+                    break;
+                default:
+                    break;
+                }
+                if(errName.isEmpty())
+                {
+                    errName = "未知错误" + QString::number(errNo);
+                }
+                else
+                    SP_LOG_INFO("发生报警: " + errName);
+                dataObj.insert("pname", "Err");
+                dataObj.insert("pvalue", QString::number(errNo));
+                dataArray.append(dataObj);
+                uploadDashBoardMsg(dataArray);
+                _readElecMeterTimer->setInterval(1800000);
+            }
+        }
+        _lastElecIndex = _elecIndex;
+    }
+    else
+    {
+        _lastElecIndex = -1;
+        _readAutmElecFailCnt = 0;
+    }
+    switch (_elecIndex) {
+    case 0://上料
+        data.append(0x01);
+        data.append(0x03);
+        data.append(QChar(0));
+        data.append(QChar(0));
+        data.append(QChar(0));
+        data.append(0x02);
+        data.append(0xC4);
+        data.append(0x0B);
+        break;
+    case 1://设备
+        data.append(0x02);
+        data.append(0x03);
+        data.append(QChar(0));
+        data.append(QChar(0));
+        data.append(QChar(0));
+        data.append(0x02);
+        data.append(0xC4);
+        data.append(0x38);
+        break;
+    default:
+        break;
+    }
+    if(!data.isEmpty())
+    {
+        netp.setValue(NET_PARAS::TCP_DATA,data);
+        emit readElec(netp);
+    }
+}
+
+
+void GrainBudsController::handleReadElec(const net_result & r_)
+{
+    bool dataErr = false;;
+    QJsonArray dataArray;
+    QJsonObject dataObj;
+    QByteArray data;
+    if(r_.hasContent(NET_RESULTS::NET_RES_TCP_DATA))
+    {
+        r_.getValue(NET_RESULTS::NET_RES_TCP_DATA, data);
+    }
+    if(data.length() == 9)
+    {
+        uchar * p = (uchar*)data.data();
+        ushort crc = mbcrc::calcCRC16(p,7);
+        ushort* recvcrc = (ushort*)&p[7];
+        if(crc != *recvcrc)
+        {
+            _readElecMeterTimer->start(300);
+            dataErr = true;
+        }
+    }
+    else
+    {
+        _readElecMeterTimer->start(300);
+        dataErr = true;
+    }
+    if(dataErr)
+        return;
+    uint32_t value = (static_cast<uint8_t>(data[3]) << 24 * 0xff000000)  | (static_cast<uint8_t>(data[4]) << 16 & 0xff0000) | (static_cast<uint8_t>(data[5]) << 8 & 0xff00) | (static_cast<uint8_t>(data[6]) & 0xff);
+    switch (data[0]) {
+    case 1:
+        if(_lastElecMeter[0] != -1)
+        {
+            int rval = value - _lastElecMeter[0];
+            if(rval > 10000 || rval < 0)
+                rval = 0;
+            dataObj.insert("pname", "uploadElec");
+            dataObj.insert("pvalue", QString::number(rval));
+            dataArray.append(dataObj);
+            uploadDashBoardMsg(dataArray);
+            SP_LOG_INFO("upload elec value is:" + QString::number(value) + ",real value is:" + QString::number(rval));
+            SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setUploadElec(value);
+        }
+        _lastElecMeter[0] = value;
+        break;
+    case 2:
+        if(_lastElecMeter[1] != -1)
+        {
+            int rval = value - _lastElecMeter[1];
+            if(rval > 10000 || rval < 0)
+                rval = 0;
+            dataObj.insert("pname", "devElec");
+            dataObj.insert("pvalue", QString::number(rval));
+            dataArray.append(dataObj);
+            uploadDashBoardMsg(dataArray);
+            SP_LOG_INFO("dev elec value is:" + QString::number(value) + ",real value is:" + QString::number(rval));
+            SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setDevElec(value);
+        }
+        _lastElecMeter[1] = value;
+        break;
+    default:
+        break;
+    }
+
+    _elecIndex = data[0] % 2;
+    if(_elecIndex == 0)
+    {
+#ifdef _TEST
+        _readElecMeterTimer->setInterval(60000);
+#else
+        _readElecMeterTimer->setInterval(1800000);
+#endif
+    }
+    else
+    {
+        _readElecMeterTimer->setInterval(500);
+    }
+    _readElecMeterTimer->start();
+    _readAutmElecFailCnt = 0;
+}
+
+void GrainBudsController::elecConnectState(bool state)
+{
+    if(state)
+    {
+        _elecIndex = 0;
+#ifdef _TEST
+        _readElecMeterTimer->setInterval(5000);
+#else
+        _readElecMeterTimer->setInterval(500);
+#endif
+        _readElecMeterTimer->start();
+    }
+    else
+    {
+        _readElecMeterTimer->stop();
+        net_parameter netTcp(NET_ACTIONS::RECONNECT_TCP, CALLER::PROC_CTL);
+        emit readElec(netTcp);
+    }
+}
 
 
 

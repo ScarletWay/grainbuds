@@ -110,6 +110,12 @@ PRECOMPILED_HEADER += stable.h
 test {
     DEFINES *= _TEST
 }
+
+
+wlog {
+    DEFINES *= _FILE_LOG
+}
+
 # platform defines
 windows {
     DEFINES *= _WINDOWS
