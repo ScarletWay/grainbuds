@@ -62,7 +62,7 @@ private:
     bool modbus_read_coils(quint16 readStartAddr, quint16 readNum);
     bool modbus_write_coils(quint16 writeStartAddr, quint16 writeNum, QList<quint16> writeValue);
     void handleWriteData(int );
-    void handleNextData();
+    void handleNextData(bool isSuccess_ = true);
 
 private:
     QList <QByteArray> _writeDataList;

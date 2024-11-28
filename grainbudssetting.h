@@ -188,6 +188,9 @@ public:
     float amLightMinBri();
 #define SP_GRAINBUDS_AM_LIGHT_MIN_BRI (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.amLightMinBri())
 
+    int defaultAlgoLvl();
+#define SP_GRAINBUDS_DEFAULT_ALGO_LVL (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.defaultAlgoLvl())
+
     int briCalcCnt();
 #define SP_GRAINBUDS_BRI_CALC_CNT (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.briCalcCnt())
 
@@ -218,8 +221,14 @@ public:
     float frontLightMinBri();
 #define SP_GRAINBUDS_FRONT_LIGHT_MIN_BRI (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.frontLightMinBri())
 
-    double coef();
-#define SP_GRAINBUDS_COEF (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.coef())
+    double backCoef(); void setBackCoef(double);
+#define SP_GRAINBUDS_BACK_COEF (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.backCoef())
+
+    double frontCoef(); void setFrontCoef(double);
+#define SP_GRAINBUDS_FRONT_COEF (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.frontCoef())
+
+    float standAcBri();
+#define SP_GRAINBUDS_STAND_AC_BRI (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.standAcBri())
 
     //camera group
     double amMaxGain();

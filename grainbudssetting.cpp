@@ -440,6 +440,7 @@ double GrainBudsSetting::amExp()
 void GrainBudsSetting::setAmExp(double v_)
 {
     _settings->setValue("amExp", v_);
+    _settings->sync();
 }
 
 
@@ -451,6 +452,7 @@ double GrainBudsSetting::amGain()
 void GrainBudsSetting::setAmGain(double v_)
 {
     _settings->setValue("amGain", v_);
+    _settings->sync();
 }
 
 float GrainBudsSetting::amLightMaxBri()
@@ -530,9 +532,36 @@ float GrainBudsSetting::backLightMaxBri()
     return _settings->value("backLightMaxBri",0).toInt();
 }
 
-double GrainBudsSetting::coef()
+double GrainBudsSetting::backCoef()
 {
-    return _settings->value("coef",0).toDouble();
+    return _settings->value("backCoef",1).toDouble();
+}
+
+void GrainBudsSetting::setBackCoef(double v_)
+{
+    _settings->setValue("backCoef", v_);
+    _settings->sync();
+}
+
+double GrainBudsSetting::frontCoef()
+{
+    return _settings->value("frontCoef",1).toDouble();
+}
+
+void GrainBudsSetting::setFrontCoef(double v_)
+{
+    _settings->setValue("frontCoef", v_);
+    _settings->sync();
+}
+
+float GrainBudsSetting::standAcBri()
+{
+    return _settings->value("standAcBri",240).toDouble();
+}
+
+int GrainBudsSetting::defaultAlgoLvl()
+{
+    return _settings->value("defaultAlgoLvl",0).toInt();
 }
 
 

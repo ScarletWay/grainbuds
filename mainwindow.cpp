@@ -1369,7 +1369,29 @@ void MainWindow::slotShowImage(GX_FRAME_CALLBACK_PARAM &pf)
 
         if(_setMode)
         {
-            setExp(AM, mat);
+            if(_adjustType == ALGO_TYPE::AM)
+            {
+                setExp(AM, mat);
+            }
+            else
+            {
+                float bri = calcLight(mat);
+                SP_LOG_INFO("adjust ac light is:" + QString::number(bri));
+                if(bri < 240)
+                {
+                    emit setExpFinish(AC,true);
+                    SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setFrontCoef(SP_GRAINBUDS_STAND_AC_BRI / bri);
+                }
+                else
+                {
+                    emit setExpFinish(AC,false);
+                    SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setBackCoef(SP_GRAINBUDS_BACK_COEF * bri / SP_GRAINBUDS_STAND_AC_BRI );
+                }
+
+                _setMode = false;
+                on_rad_hw_clicked();
+                SP_LOG_INFO("曝光设置完成");
+            }
         }
         if (_saveOption != SAVE_FILE_OPTION::NO_FILE)
         {
@@ -1655,13 +1677,18 @@ GX_STATUS MainWindow::resetCamera()
 
 void MainWindow::handleSetExp(ALGO_TYPE t_)
 {
-    _setMode = true;
-    _firstAdjust = true;
+    _adjustType = t_;
+    if(t_ == AM)
+    {
+        _setMode = true;
+        _firstAdjust = true;
+    }
     on_rad_once_clicked();
 }
 
 bool MainWindow::setExp(ALGO_TYPE t_,cv::Mat& mat)
 {
+    bool finish = false;
     GX_STATUS status = GX_STATUS_ERROR;
     double exp = -1,gain = -1;
 
@@ -1751,7 +1778,10 @@ bool MainWindow::setExp(ALGO_TYPE t_,cv::Mat& mat)
         }
         _firstAdjust = false;
     }
-    float bri = calcLight(mat);
+
+    cv::Mat result;
+    mat.convertTo(result,-1,SP_GRAINBUDS_BACK_COEF);
+    float bri = calcLight(result);
     SP_LOG_INFO(QString("cur gain is:%0, expose is:%1,brightness is:%2").arg(QString::number(_curGain)).arg(QString::number(_curExp)).arg(QString::number(bri)));
     if(bri < SP_GRAINBUDS_AM_MIN_BRI)//亮度比最小亮度还要小,需要调大曝光或增益
     {
@@ -1777,7 +1807,7 @@ bool MainWindow::setExp(ALGO_TYPE t_,cv::Mat& mat)
         }
         else
         {
-            exp = (SP_GRAINBUDS_AM_MAX_EXP + _curExp) / 2;
+            exp = _curExp + 5; /*(SP_GRAINBUDS_AM_MAX_EXP + _curExp) / 2*/;
             status = GXSetFloat(_hDevice[0], GX_FLOAT_EXPOSURE_TIME,exp);
             if(status != GX_STATUS_SUCCESS)
             {
@@ -1811,7 +1841,7 @@ bool MainWindow::setExp(ALGO_TYPE t_,cv::Mat& mat)
         }
         else
         {
-            exp = (SP_GRAINBUDS_AM_MIN_EXP + _curExp) / 2;
+            exp = _curExp - 5; //(SP_GRAINBUDS_AM_MIN_EXP + _curExp) / 2;
             status = GXSetFloat(_hDevice[0], GX_FLOAT_EXPOSURE_TIME,exp);
             if(status != GX_STATUS_SUCCESS)
             {
@@ -1823,14 +1853,13 @@ bool MainWindow::setExp(ALGO_TYPE t_,cv::Mat& mat)
     }
     else
     {
-        SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setAmExp(exp);
-        SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setAmGain(gain);
-        on_rad_hw_clicked();
+        SP_LOG_INFO(QString("cur ex is:%0,gain is:%1").arg(QString::number(_curExp)).arg(QString::number(_curGain)));
+        SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setAmExp(_curExp);
+        SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setAmGain(_curGain);
         emit setExpFinish(AM,true);
-        SP_LOG_INFO("曝光设置完成");
-        _setMode = false;
+        finish = true;
     }
-    if(_setMode)
+    if(_setMode && !finish)
         on_rad_once_clicked();
 }
 

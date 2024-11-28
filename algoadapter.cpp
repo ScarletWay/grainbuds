@@ -382,7 +382,9 @@ void algoAdapter::callAlgo(FRAME_MSG & pframe)
         }
         else
         {
-            ret = _am->doNext(mat, f);
+            cv::Mat result;
+            mat.convertTo(result,-1,SP_GRAINBUDS_BACK_COEF);
+            ret = _am->doNext(result, f);
         }
         if (ret == 0)
         {
@@ -408,7 +410,7 @@ void algoAdapter::callAlgo(FRAME_MSG & pframe)
         else
         {
             cv::Mat result;
-            mat.convertTo(result,-1,SP_GRAINBUDS_COEF);
+            mat.convertTo(result,-1,SP_GRAINBUDS_FRONT_COEF);
             ret = _ac->doNext(result, f);
         }
         if (ret == 0)

@@ -15,6 +15,7 @@ using namespace Speedpro::Venus::GrainBuds;
 #define MAX_INP_FRAME_CNT 2
 #define MAX_CONT_TRIG_ERR_CNT 2
 #define MIN_FEEDING_INTVL 100
+#define CAM_ERR_LVL 5
 #define ALGO_PAT_DIR QString("/mnt/pat_dir/grainbuds/%0/%1/").arg(SP_GRAINBUDS_LINE_ID).arg(SP_GRAINBUDS_CHAIN_NAME)
 
 GrainBudsController::GrainBudsController(QObject *parent) : QObject(parent)
@@ -264,9 +265,14 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
                 }
             }
         }
+        else
+        {
+
+        }
 
         if(r_.res.stat & 0x8)
         {
+            SP_LOG_INFO("res mate");
             _contResMate++;
             _algoAlarm = APP_ALARM_TYPE::RES_MATE;
             if(_camAlarm == NO_ALARM && _contResMate >= 3)
@@ -283,6 +289,13 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
         {
             if(r_.level != -2)
                 _contResMate = 0;
+        }
+    }
+    else
+    {
+        if(r_.level > -1)
+        {
+            SP_LOG_INFO("ac bri is:" + QString::number(r_.res.mark[0]));
         }
     }
 
@@ -315,8 +328,6 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
     img.time = r_.time;
     img.res = r_.res;
     img.picName = picName;
-
-
     //将结果添加到各相机的结果列表中，释放第一个拷贝的的图像地址，计算下一个棒子
     switch (r_.type) {
     case ALGO_TYPE::AM:
@@ -418,10 +429,19 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
         {
             int lvl = 3;
             GrainBudsResult amRes = _amlvlList.takeFirst();
-            int lvl_am = amRes.level;
-            int lvl_ac = _aclvlList.takeFirst().level;
-//            lvl_ac = 0;//ac相机临时不启用，全是好料
+            GrainBudsResult acRes = _aclvlList.takeFirst();
 
+            int lvl_am = amRes.level;
+            int lvl_ac = acRes.level;
+            if((amRes.level > -2 && (amRes.res.stat & 0x8 )) || amRes.level == -4)
+            {
+                lvl_am = CAM_ERR_LVL;
+            }
+            if((acRes.level > -2 && (acRes.res.stat & 0x8)) || acRes.level == -4)
+            {
+                lvl_ac = CAM_ERR_LVL;
+            }
+//            SP_LOG_INFO("lvl_am:"+QString::number(lvl_am)+",lvl_ac:"+QString::number(lvl_ac));
             if(lvl_am < -2)//-4,-3都变为空料，不做处理，不做统计
                 lvl_am = -2;
             else if(lvl_am == -1)//-1是不良品
@@ -437,6 +457,10 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
                 lvl = 0;
             else if(lvl == -2)
                 lvl = 3;
+            else if(lvl == CAM_ERR_LVL)
+            {
+                lvl = SP_GRAINBUDS_DEFAULT_ALGO_LVL;
+            }
             else
                 lvl = 2;
             SP_LOG_INFO("stick lvl is:" + QString::number(lvl));
@@ -449,7 +473,6 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
             //将等级添加到算法结果队列
             _algoResList.append(lvl);
 
-
             //上传数据到influxdb
             QJsonArray dataArray;
             QJsonObject dataObj;
@@ -461,7 +484,7 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
             {
                 //上传ＡＭ亮度
                 dataObj.insert("pname", "AM-GVAL");
-                dataObj.insert("pvalue", r_.res.mark[0]);
+                dataObj.insert("pvalue", amRes.res.mark[0]);
                 dataArray.append(dataObj);
                 //上传算法参数
                 for(int i = 0; i < _bldFeatNameList.count(); i++)
@@ -471,6 +494,25 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
                     dataArray.append(dataObj);
                 }
             }
+
+            dataObj.insert("pname", "LVL-1-0");
+            dataObj.insert("pvalue", acRes.level);
+            dataArray.append(dataObj);
+            if(acRes.level > 0)//上传ac等级
+            {
+                //上传ＡC亮度
+                dataObj.insert("pname", "AC-GVAL");
+                dataObj.insert("pvalue", acRes.res.mark[0]);
+                dataArray.append(dataObj);
+                //上传算法参数
+                for(int i = 0; i < _fldFeatNameList.count(); i++)
+                {
+                    dataObj.insert("pname", "AC-lvl-" + _fldFeatNameList[i]);
+                    dataObj.insert("pvalue", acRes.res.grd[i]);
+                    dataArray.append(dataObj);
+                }
+            }
+
             uploadDashBoardMsg(dataArray);
 
         }
@@ -949,21 +991,7 @@ void GrainBudsController::handleNetwork(const net_result & r_)
         {
             if(!_setExpMode)
             {
-                SP_LOG_INFO("进入设置模式");
-                _setExpMode = true;
-                //打开背光
-                net_parameter netp(NET_ACTIONS::OPEN_AM_LIGHT, CALLER::PROC_CTL);
-                emit executeModbusDate(netp);
-                //自动曝光状态为：设置中
-                QByteArray data;
-                data.append(1);
-                data.append(QChar(0));
-                data.append(1);
-                net_parameter netp1(NET_ACTIONS::SET_EXP_MODE_STAT, CALLER::PROC_CTL);
-                netp1.setValue(NET_PARAS::EXP_MODE_STAT,data);
-                emit executeModbusDate(netp1);
-                //调整曝光
-                emit setExp(AM);
+                startAdjustMode();
             }
         }
 
@@ -984,8 +1012,9 @@ void GrainBudsController::handleNetwork(const net_result & r_)
             }
         }
     }
-    else if(r_.hasContent(NET_RESULTS::NET_RES_FRONT_TRIG))
+    else if(r_.hasContent(NET_RESULTS::NET_RES_OPEN_AC_LIGHT))
     {
+        emit setExp(AC);
     }
     else
     {
@@ -1254,27 +1283,61 @@ void GrainBudsController::uploadDashBoardMsg(QJsonArray & dataArray)
 
 void GrainBudsController::handleSetExpFinish(ALGO_TYPE type_,bool v_)
 {
-    SP_LOG_INFO("关闭设置模式");
-    _setExpMode = false;
-    //关闭背光
-    net_parameter netp(NET_ACTIONS::CLOSE_AM_LIGHT, CALLER::PROC_CTL);
-    emit executeModbusDate(netp);
-    //自动曝光设置完成
-    QByteArray data;
-    data.append(QChar(0));
-    if(v_)//2:成功，3：失败
+    if(type_ == ALGO_TYPE::AM)
     {
-        data.append(QChar(0));
-        data.append(1);
+        //关闭背光
+        net_parameter netp(NET_ACTIONS::CLOSE_AM_LIGHT, CALLER::PROC_CTL);
+        emit executeModbusDate(netp);
+        if(v_)
+        {
+            net_parameter netp(NET_ACTIONS::OPEN_AC_LIGHT, CALLER::PROC_CTL);
+            emit executeModbusDate(netp);
+            SP_LOG_WARN("set am success");
+        }
+        else
+        {
+            //自动曝光设置失败
+            QByteArray data;
+            data.append(QChar(0));
+            data.append(1);
+            data.append(1);
+            net_parameter netp1(NET_ACTIONS::SET_EXP_MODE_STAT, CALLER::PROC_CTL);
+            netp1.setValue(NET_PARAS::EXP_MODE_STAT,data);
+            emit executeModbusDate(netp1);
+            SP_LOG_INFO("关闭设置模式");
+            _setExpMode = false;
+            SP_LOG_WARN("set am failed");
+        }
+
     }
     else
     {
-        data.append(1);
-        data.append(1);
+        //关闭正光
+        net_parameter netp(NET_ACTIONS::CLOSE_AC_LIGHT, CALLER::PROC_CTL);
+        emit executeModbusDate(netp);
+        //发送校验结果
+        QByteArray data;
+        data.append(QChar(0));
+        if(v_)
+        {
+            SP_LOG_WARN("set ac success");
+            data.append(QChar(0));
+            data.append(1);
+            net_parameter netp1(NET_ACTIONS::SET_EXP_MODE_STAT, CALLER::PROC_CTL);
+            netp1.setValue(NET_PARAS::EXP_MODE_STAT,data);
+            emit executeModbusDate(netp1);
+            SP_LOG_INFO("关闭设置模式");
+            _setExpMode = false;
+        }
+        else
+        {
+//            data.append(1);
+//            data.append(1);
+            SP_LOG_WARN("set ac failed");
+            startAdjustMode();
+        }
+
     }
-    net_parameter netp1(NET_ACTIONS::SET_EXP_MODE_STAT, CALLER::PROC_CTL);
-    netp1.setValue(NET_PARAS::EXP_MODE_STAT,data);
-    emit executeModbusDate(netp1);
 }
 
 float GrainBudsController::calcAvgBri(ALGO_TYPE t_)
@@ -1474,6 +1537,25 @@ void GrainBudsController::elecConnectState(bool state)
         net_parameter netTcp(NET_ACTIONS::RECONNECT_TCP, CALLER::PROC_CTL);
         emit readElec(netTcp);
     }
+}
+
+void GrainBudsController::startAdjustMode()
+{
+    SP_LOG_INFO("进入设置模式");
+    _setExpMode = true;
+    //打开背光
+    net_parameter netp(NET_ACTIONS::OPEN_AM_LIGHT, CALLER::PROC_CTL);
+    emit executeModbusDate(netp);
+    //自动曝光状态为：设置中
+    QByteArray data;
+    data.append(1);
+    data.append(QChar(0));
+    data.append(1);
+    net_parameter netp1(NET_ACTIONS::SET_EXP_MODE_STAT, CALLER::PROC_CTL);
+    netp1.setValue(NET_PARAS::EXP_MODE_STAT,data);
+    emit executeModbusDate(netp1);
+    //调整曝光
+    emit setExp(AM);
 }
 
 

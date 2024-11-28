@@ -186,6 +186,7 @@ private:
     void uploadDashBoardMsg(QJsonArray &);
     void writeHeartBeat();
     float calcAvgBri(ALGO_TYPE);
+    void startAdjustMode();
 
 private:
     algoAdapter * algo_ac = nullptr;

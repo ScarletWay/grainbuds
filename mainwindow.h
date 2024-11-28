@@ -258,6 +258,7 @@ private:
     QMap<QString,QString> _macIpMap;
     QVector<QString> _macArry;
     QTimer * _findCamTimer = nullptr;
+    ALGO_TYPE _adjustType = ALGO_TYPE::DEFAULT;
     bool _setMode = false;
     bool _camReady = false;
     double _curExp = -1;

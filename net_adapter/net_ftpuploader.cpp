@@ -636,10 +636,16 @@ void net_FtpUploader::writePic(QString path,ImageInfo img_)
     {
         tmp.copyTo(mat);
     }
-    if(img_.type == 2)
+    if(img_.type == 1)//1是am，用背光增益
     {
         cv::Mat result;
-        mat.convertTo(result,-1,SP_GRAINBUDS_COEF);
+        mat.convertTo(result,-1,SP_GRAINBUDS_BACK_COEF);
+        cv::imwrite(fileName.toStdString(),result);
+    }
+    else if(img_.type == 2)//1是ac，用背光增益
+    {
+        cv::Mat result;
+        mat.convertTo(result,-1,SP_GRAINBUDS_FRONT_COEF);
         cv::imwrite(fileName.toStdString(),result);
     }
     else

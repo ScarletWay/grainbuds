@@ -249,6 +249,7 @@ void net_Modbus::readHoldingRegister(int start_add,quint16 numbers)
 *********************************************/
 void net_Modbus::reply_ReadHoldingRegister()
 {
+    bool sucs = false;
     net_result res;
     QModbusReply *reply = qobject_cast<QModbusReply *>(sender());
     if (!reply){
@@ -258,6 +259,7 @@ void net_Modbus::reply_ReadHoldingRegister()
     }
     if (reply->error() == QModbusDevice::NoError)
     {
+        sucs = true;
         const QModbusDataUnit unit = reply->result();
         switch (unit.startAddress()) {
         case REG_ADDR::STATUS_REG:
@@ -356,11 +358,9 @@ void net_Modbus::reply_ReadHoldingRegister()
         res.setValue(NET_RES_READ_TIMEOUT,_lastRegAddr);
         emit result(res);
     }
-
     reply->deleteLater(); // delete the reply
-
     //handle next modbus data
-    handleNextData();
+    handleNextData(sucs);
 
 }
 
@@ -387,6 +387,7 @@ void net_Modbus::writeHoldingRegister(int startAddress,QByteArray & data_)
         {
             connect(reply, &QModbusReply::finished, this, [this, reply]()
             {
+                bool sucs = false;
                 net_result res;
                 if (reply->error() == QModbusDevice::ProtocolError)
                 {
@@ -402,6 +403,7 @@ void net_Modbus::writeHoldingRegister(int startAddress,QByteArray & data_)
                 }
                 else
                 {
+                    sucs = true;
                     QModbusDataUnit unit = reply->result();
                     uint16_t val = unit.value(0);
                     if(_lastRegAddr == FRONT_RESULT_REG)
@@ -417,7 +419,7 @@ void net_Modbus::writeHoldingRegister(int startAddress,QByteArray & data_)
                 }
                 reply->deleteLater();
                 //handle next modbus data
-                handleNextData();
+                handleNextData(sucs);
             });
         }
         else
@@ -711,6 +713,33 @@ void net_Modbus::execute(const net_parameter & p)
         else
             _netList.append(p);
         break;
+    case NET_ACTIONS::OPEN_AC_LIGHT:
+        if(_netList.isEmpty() || caller_key == DIRECT_EXEC)
+        {
+            SP_LOG_INFO("打开正光");
+            _lastAction = p.action();
+            QList<quint16> vals;
+            vals.append(1);
+            modbus_write_coils(AC_LIGHT_REG,1,vals);
+            if(caller_key != DIRECT_EXEC)
+                _netList.append(p);
+        }
+        else
+            _netList.append(p);
+        break;
+    case NET_ACTIONS::CLOSE_AC_LIGHT:
+        if(_netList.isEmpty() || caller_key == DIRECT_EXEC)
+        {
+            _lastAction = p.action();
+            QList<quint16> vals;
+            vals.append(0);
+            modbus_write_coils(AC_LIGHT_REG,1,vals);
+            if(caller_key != DIRECT_EXEC)
+                _netList.append(p);
+        }
+        else
+            _netList.append(p);
+        break;
     case NET_ACTIONS::SET_EXP_MODE_STAT:
         if(_netList.isEmpty() || caller_key == DIRECT_EXEC)
         {
@@ -749,10 +778,10 @@ void net_Modbus::execute(const net_parameter & p)
     }
 }
 
-void net_Modbus::handleNextData()
+void net_Modbus::handleNextData(bool isSuccess_)
 {
     //handle next modbus data
-    if(!_netList.isEmpty())
+    if(isSuccess_ && !_netList.isEmpty())
         _netList.removeFirst();
     if(!_netList.isEmpty())
     {
@@ -794,6 +823,7 @@ bool net_Modbus::modbus_read_coils(quint16 readStartAddr, quint16 readNum)
 
 void net_Modbus::reply_ReadCoils()
 {
+    bool sucs = false;
     net_result res;
     QModbusReply *reply = qobject_cast<QModbusReply *>(sender());
     if (!reply){
@@ -805,6 +835,7 @@ void net_Modbus::reply_ReadCoils()
     }
     if (reply->error() == QModbusDevice::NoError)
     {
+        sucs = true;
         const QModbusDataUnit unit = reply->result();
         switch (unit.startAddress()) {
         case REG_ADDR::FRONT_CMD_REG:
@@ -838,7 +869,7 @@ void net_Modbus::reply_ReadCoils()
     }
     reply->deleteLater(); // delete the reply
     //handle next modbus data
-    handleNextData();
+    handleNextData(sucs);
 }
 
 bool net_Modbus::modbus_write_coils(quint16 writeStartAddr, quint16 writeNum, QList<quint16> writeValue)
@@ -856,6 +887,7 @@ bool net_Modbus::modbus_write_coils(quint16 writeStartAddr, quint16 writeNum, QL
         {
             connect(reply, &QModbusReply::finished, this, [this, reply]()
             {
+                bool sucs = false;
                 net_result res;
                 if (reply->error() == QModbusDevice::ProtocolError)
                 {
@@ -879,13 +911,18 @@ bool net_Modbus::modbus_write_coils(quint16 writeStartAddr, quint16 writeNum, QL
                         res.setValue(NET_RESULTS::NET_RES_OPEN_AM_LIGHT, _lastRegAddr);
                     else if(_lastAction == NET_ACTIONS::CLOSE_AM_LIGHT)
                         res.setValue(NET_RESULTS::NET_RES_CLOSE_AM_LIGHT, _lastRegAddr);
+                    else if(_lastAction == NET_ACTIONS::OPEN_AC_LIGHT)
+                        res.setValue(NET_RESULTS::NET_RES_OPEN_AC_LIGHT, _lastRegAddr);
+                    else if(_lastAction == NET_ACTIONS::CLOSE_AC_LIGHT)
+                        res.setValue(NET_RESULTS::NET_RES_CLOSE_AC_LIGHT, _lastRegAddr);
                     else if(_lastAction == NET_ACTIONS::RESET_FINISH)
                         res.setValue(NET_RESULTS::NET_RES_RESET_FINISH, _lastRegAddr);
                     emit result(res);
+                    sucs = true;
                 }
                 reply->deleteLater();
                 //handle next modbus data
-                handleNextData();
+                handleNextData(sucs);
             });
         }
         else
@@ -902,7 +939,7 @@ bool net_Modbus::modbus_write_coils(quint16 writeStartAddr, quint16 writeNum, QL
     {
         emit connectState(false);
         SP_LOG_ERROR((tr("Write coil error: ") + _modbusDevice->errorString()));
-        handleNextData();
+        //handleNextData();
     }
     return true;
 }
