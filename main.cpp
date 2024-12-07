@@ -54,7 +54,8 @@
 //1.1.1126 添加正光增益，适配正光比背光亮的问题
 //1.1.1127 光源未开启和落料时，棒子当好料判断
 //1.1.1128 修改不需要调整曝光是默认值是-1的bug
-#define CURRENTVERSION "1.1.1128"
+//1.1.1207 add log
+#define CURRENTVERSION "1.1.1207"
 char * VERSION;
 
 int logLvl = 0; // 0 means no log

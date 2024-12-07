@@ -144,6 +144,11 @@ void GrainBudsController::init()
     _amlvlList.clear();
     _aclvlList.clear();
 
+    if(_lastReadBowTime.isNull())
+    {
+        _lastReadBowTime = QDateTime::currentDateTime();
+    }
+
     resetQueue();
     //init database
     //    _db = new DBAdapter();
@@ -240,13 +245,13 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
         if(r_.level > -1)
         {
             _amBriList.append(r_.res.mark[0]);
-            SP_LOG_INFO("am bri is:" + QString::number(r_.res.mark[0]));
+            //            SP_LOG_INFO("am bri is:" + QString::number(r_.res.mark[0]));
             //如果亮度个数大于计算的个数，先将第一个亮度值移除，再添加最新的亮度值，计算平均亮度
             if(_amBriList.count() > SP_GRAINBUDS_BRI_CALC_CNT)
             {
                 _amBriList.removeFirst();
                 float avgBri = calcAvgBri(ALGO_TYPE::AM);
-                SP_LOG_INFO("avgBri is:" + QString::number(avgBri));
+                //                SP_LOG_INFO("avgBri is:" + QString::number(avgBri));
                 if(avgBri > SP_GRAINBUDS_AM_LIGHT_MAX_BRI || avgBri < SP_GRAINBUDS_AM_LIGHT_MIN_BRI)
                 {
                     SP_LOG_INFO(QString::number(SP_GRAINBUDS_AM_LIGHT_MAX_BRI));
@@ -259,7 +264,6 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
                         data.append(_algoAlarm);
                         net_parameter netp(NET_ACTIONS::FRONT_ALARM, CALLER::PROC_CTL);
                         netp.setValue(NET_PARAS::ALARM_MSG,data);
-                        //                        emit executeModbusDate(netp);
                     }
                     _amBriList.clear();
                 }
@@ -441,7 +445,7 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
             {
                 lvl_ac = CAM_ERR_LVL;
             }
-//            SP_LOG_INFO("lvl_am:"+QString::number(lvl_am)+",lvl_ac:"+QString::number(lvl_ac));
+            //            SP_LOG_INFO("lvl_am:"+QString::number(lvl_am)+",lvl_ac:"+QString::number(lvl_ac));
             if(lvl_am < -2)//-4,-3都变为空料，不做处理，不做统计
                 lvl_am = -2;
             else if(lvl_am == -1)//-1是不良品
@@ -480,36 +484,42 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
             dataObj.insert("pname", "LVL-0-0");
             dataObj.insert("pvalue", amRes.level);
             dataArray.append(dataObj);
-            if(amRes.level > 0)//上传am等级
+            if(amRes.level > -1)//上传am等级
             {
                 //上传ＡＭ亮度
                 dataObj.insert("pname", "AM-GVAL");
                 dataObj.insert("pvalue", amRes.res.mark[0]);
                 dataArray.append(dataObj);
-                //上传算法参数
-                for(int i = 0; i < _bldFeatNameList.count(); i++)
+                if(amRes.level > 0)//上传不良品的等级
                 {
-                    dataObj.insert("pname", "AM-lvl-" + _bldFeatNameList[i]);
-                    dataObj.insert("pvalue", amRes.res.grd[i]);
-                    dataArray.append(dataObj);
+                    //上传算法参数
+                    for(int i = 0; i < _bldFeatNameList.count(); i++)
+                    {
+                        dataObj.insert("pname", "AM-lvl-" + _bldFeatNameList[i]);
+                        dataObj.insert("pvalue", amRes.res.grd[i]);
+                        dataArray.append(dataObj);
+                    }
                 }
             }
 
             dataObj.insert("pname", "LVL-1-0");
             dataObj.insert("pvalue", acRes.level);
             dataArray.append(dataObj);
-            if(acRes.level > 0)//上传ac等级
+            if(acRes.level > -1)//上传ac等级和亮度
             {
                 //上传ＡC亮度
                 dataObj.insert("pname", "AC-GVAL");
                 dataObj.insert("pvalue", acRes.res.mark[0]);
                 dataArray.append(dataObj);
-                //上传算法参数
-                for(int i = 0; i < _fldFeatNameList.count(); i++)
+                if(acRes.level > 0)//上传不良品的等级
                 {
-                    dataObj.insert("pname", "AC-lvl-" + _fldFeatNameList[i]);
-                    dataObj.insert("pvalue", acRes.res.grd[i]);
-                    dataArray.append(dataObj);
+                    //上传算法参数
+                    for(int i = 0; i < _fldFeatNameList.count(); i++)
+                    {
+                        dataObj.insert("pname", "AC-lvl-" + _fldFeatNameList[i]);
+                        dataObj.insert("pvalue", acRes.res.grd[i]);
+                        dataArray.append(dataObj);
+                    }
                 }
             }
 
@@ -708,22 +718,6 @@ void GrainBudsController::writeHeartBeat()
 
 void GrainBudsController::findDevs()
 {
-    //    if(!_lineName.isEmpty())
-    //    {
-    //        for(int i = 0; i < dev_name_map.count();i++) {
-    //            writeIpToDB("WS01" + _lineName + "-" + dev_name_map[static_cast<PLC_TYPE>(i + 1)],"0.0.0.0",0);
-    //        }
-    //#ifdef _TEST
-    //        _dbQueryInterval = MAXDBQUERYINTERVAL;
-    //#endif
-    //        if(_dbQueryInterval == MAXDBQUERYINTERVAL)
-    //        {
-    //            emit getDevVerFromDB("WS01" + _lineName);
-    //            _dbQueryInterval = 0;
-    //        }
-    //        else
-    //            _dbQueryInterval++;
-    //    }
     net_parameter netp(NET_ACTIONS::RESEARCH_IP, CALLER::PROC_CTL);
     emit executeUdpDate(netp);
 }
@@ -929,7 +923,7 @@ void GrainBudsController::handleNetwork(const net_result & r_)
                 if(!_algoResList.isEmpty() && !_bowResList.isEmpty())
                 {
                     lvl = _algoResList.takeFirst() + _bowResList.takeFirst();
-                    //                    SP_LOG_INFO(QString("upload stickno is:%0,lvl is:%1").arg(_stickNo).arg(QString::number(lvl)));
+                    SP_LOG_INFO(QString("upload stickno is:%0,lvl is:%1").arg(_stickNo).arg(QString::number(lvl)));
                     QJsonArray dataArray;
                     QJsonObject dataObj;
                     int cno = -1;
@@ -964,6 +958,29 @@ void GrainBudsController::handleNetwork(const net_result & r_)
             //清空弓弯寄存器
             net_parameter netp(NET_ACTIONS::CLEAR_BOW_MSG, CALLER::PROC_CTL);
             emit executeModbusDate(netp);
+
+            //有弓弯结果说明链条在生产
+            QDateTime curTime = QDateTime::currentDateTime();
+            qint64 intvTime = _lastReadBowTime.msecsTo(curTime);
+            if(intvTime > 120000)
+            {
+                QJsonArray dataArray;
+                QJsonObject dataObj;
+                dataObj.insert("pname", "stopTime");
+                dataObj.insert("pvalue", intvTime);
+                dataArray.append(dataObj);
+                uploadDashBoardMsg(dataArray);
+            }
+            else
+            {
+                QJsonArray dataArray;
+                QJsonObject dataObj;
+                dataObj.insert("pname", "runTime");
+                dataObj.insert("pvalue", intvTime);
+                dataArray.append(dataObj);
+                uploadDashBoardMsg(dataArray);
+            }
+            _lastReadBowTime = QDateTime::currentDateTime();
         }
     }
     else if(r_.hasContent(NET_RESULTS::NET_RES_CLEAR_BOW_MSG))
@@ -1331,8 +1348,8 @@ void GrainBudsController::handleSetExpFinish(ALGO_TYPE type_,bool v_)
         }
         else
         {
-//            data.append(1);
-//            data.append(1);
+            //            data.append(1);
+            //            data.append(1);
             SP_LOG_WARN("set ac failed");
             startAdjustMode();
         }

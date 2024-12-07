@@ -509,7 +509,7 @@ void MainWindow::SetTime()
 void MainWindow::updateLogPath()
 {
     QDir dir;
-    QString path = QCoreApplication::applicationDirPath() + "/logs/" + QDate::currentDate().toString("yyyy") + "/" + QDate::currentDate().toString("MM");
+    QString path = QCoreApplication::applicationDirPath() + "/logs/";
     if(!dir.mkpath(path))
         qDebug()<<"log path create fail";
     if(_logPath.isEmpty() || _logPath.compare(path) != 0)

@@ -289,6 +289,7 @@ private:
     bool _isPlcOnline = false;
     int _readAutmElecFailCnt = 0;
     int _lastElecMeter[2];
+    QDateTime _lastReadBowTime;
 };
 
 } } }

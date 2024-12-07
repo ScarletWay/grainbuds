@@ -160,12 +160,12 @@ int GrainBudsSetting::paramStatCnt()
 
 int GrainBudsSetting::camOffsetCnt()
 {
-    return _settings->value("camOffsetCnt", 1000).toInt();
+    return _settings->value("camOffsetCnt", 11).toInt();
 }
 
 int GrainBudsSetting::bowOffsetCnt()
 {
-    return _settings->value("bowOffsetCnt", 1000).toInt();
+    return _settings->value("bowOffsetCnt", 8).toInt();
 }
 
 
