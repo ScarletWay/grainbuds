@@ -73,6 +73,7 @@ private:
     int             _imgHeight = 480;
     int             _imgSize = 1280 * 480 * 4;
     ALGO_TYPE       _algoType;
+    QString         _initTime;
 };
 
 } } }

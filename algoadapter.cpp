@@ -17,6 +17,7 @@ void algoAdapter::init()
     _acPram = new KFS::FLDParam;
     _am = new BLDA::blda;
     _amPram = new KFS::BLDParam;
+    _initTime = QDateTime::currentDateTime().toString("_yyyyMMddhhmmss");
 }
 
 void algoAdapter::algoInit()
@@ -356,11 +357,11 @@ void algoAdapter::callAlgo(FRAME_MSG & pframe)
         QString fileName = "/run/user/1000/" + SP_GRAINBUDS_CHAIN_NAME;
         switch (pframe.type) {
         case AM:
-            fileName = fileName + "/am" + ".tif";
+            fileName = fileName + "/am" + _initTime + ".tif";
             cv::imwrite(fileName.toStdString(),mat);
             break;
         case AC:
-            fileName = fileName + "/ac" + ".tif";
+            fileName = fileName + "/ac" + _initTime + ".tif";
             break;
         default:
             break;

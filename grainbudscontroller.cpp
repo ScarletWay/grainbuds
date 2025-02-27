@@ -77,7 +77,6 @@ void GrainBudsController::reset()
 
     _dbQueryInterval = MAXDBQUERYINTERVAL;
     _waitTrigSync = true;
-    _totalResultCnt = 0;
     _stickNo = 0;//SP_GRAINBUDS_CAM_OFFSET_CNT + SP_GRAINBUDS_BOW_OFFSET_CNT;
     _isLastResult = false;
     _lastResult = 0;
@@ -110,7 +109,10 @@ void GrainBudsController::reset()
     _specs = SP_GRAINBUDS_ALGOTYPE;
 
     _contDefCnt = 0;
-    _totalResultCnt += SP_GRAINBUDS_CAM_OFFSET_CNT;
+    //复位棒子个数，清空算法队列和弓弯队列,并给
+    _totalResultCnt = SP_GRAINBUDS_CAM_OFFSET_CNT;
+    _algoResList.clear();
+    _bowResList.clear();
     for(int i = 0; i < SP_GRAINBUDS_CAM_OFFSET_CNT; i ++)
     {
         _algoResList.append(0);
@@ -120,7 +122,6 @@ void GrainBudsController::reset()
     _contResMate = 0;
 
     //发送复位完成信号
-    //打开背光
     net_parameter netp(NET_ACTIONS::RESET_FINISH, CALLER::PROC_CTL);
     emit executeModbusDate(netp);
 
@@ -240,40 +241,114 @@ void GrainBudsController::init()
 void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
 {
     _algoAlarm = APP_ALARM_TYPE::NO_ALARM;
-    if(r_.type == ALGO_TYPE::AM)
-    {
-        if(r_.level > -1)
+    //    if(r_.type == ALGO_TYPE::AM)
+    //    {
+    //        if(r_.level > -1)
+    //        {
+    //            _amBriList.append(r_.res.mark[0]);
+    //            //如果亮度个数大于计算的个数，先将第一个亮度值移除，再添加最新的亮度值，计算平均亮度
+    //            if(_amBriList.count() > SP_GRAINBUDS_BRI_CALC_CNT)
+    //            {
+    //                _amBriList.removeFirst();
+    //                float avgBri = calcAvgBri(ALGO_TYPE::AM);
+    //                //                SP_LOG_INFO("avgBri is:" + QString::number(avgBri));
+    //                if(avgBri > SP_GRAINBUDS_AM_LIGHT_MAX_BRI || avgBri < SP_GRAINBUDS_AM_LIGHT_MIN_BRI)
+    //                {
+    //                    SP_LOG_INFO("alarm avgBri:" + QString::number(avgBri));
+    //                    _algoAlarm = APP_ALARM_TYPE::LIGHT_ERR;
+    //                    if(_camAlarm == NO_ALARM)
+    //                    {
+    //                        QByteArray data;
+    //                        data.append(_algoAlarm);
+    //                        net_parameter netp(NET_ACTIONS::FRONT_ALARM, CALLER::PROC_CTL);
+    //                        netp.setValue(NET_PARAS::ALARM_MSG,data);
+    //                    }
+    //                    _amBriList.clear();
+    //                }
+    //            }
+    //        }
+    //        else
+    //        {
+
+    //        }
+
+    //        //判断是否有剩料
+    //        if(r_.res.stat & 0x8)
+    //        {
+    //            SP_LOG_INFO("res mate");
+    //            _contResMate++;
+    //            _algoAlarm = APP_ALARM_TYPE::RES_MATE;
+    //            if(_camAlarm == NO_ALARM && _contResMate >= 3)
+    //            {
+    //                QByteArray data;
+    //                data.append(_algoAlarm);
+    //                net_parameter netp(NET_ACTIONS::FRONT_ALARM, CALLER::PROC_CTL);
+    //                netp.setValue(NET_PARAS::ALARM_MSG,data);
+    //                emit executeModbusDate(netp);
+    //                _contResMate = 0;
+    //            }
+    //        }
+    //        else
+    //        {
+    //            if(r_.level != -2)
+    //                _contResMate = 0;
+    //        }
+    //    }
+    //    else
+    //    {
+    //        if(r_.level > -1)
+    //        {
+    //            SP_LOG_INFO("ac bri is:" + QString::number(r_.res.mark[0]));
+    //        }
+    //    }
+
+    //    //判断光源是否有光源未开启
+    //    if(/*r_.res.stat & 0x10*/r_.level == -4)
+    //    {
+    //        if(r_.type == AM)
+    //            _algoAlarm = APP_ALARM_TYPE::AM_LIGHT_OFF;
+    //        else
+    //            _algoAlarm = AC_LIGHT_OFF;
+    //        if(_camAlarm == NO_ALARM)
+    //        {
+    //            QByteArray data;
+    //            data.append(_algoAlarm);
+    //            net_parameter netp(NET_ACTIONS::FRONT_ALARM, CALLER::PROC_CTL);
+    //            netp.setValue(NET_PARAS::ALARM_MSG,data);
+    //            emit executeModbusDate(netp);
+    //        }
+    //    }
+    //    else
+    //    {
+    //        //        _algoAlarm = NO_ALARM;
+    //    }
+    ImageInfo img;
+    if(SP_GRAINBUDS_SAVE_ALL_PIC)
+        img.lineName = "a" + SP_GRAINBUDS_LINE_ID;
+    else
+        img.lineName = SP_GRAINBUDS_LINE_ID;
+    QString picName = QString::number(_totalResultCnt + 1) + "-" + fn_type_map[r_.type] + "-" + r_.time.toString("hh_mm_ss.zzz") + ".tif";
+    img.type = r_.type;
+    img.time = r_.time;
+    img.res = r_.res;
+    img.picName = picName;
+    //将结果添加到各相机的结果列表中，释放第一个拷贝的的图像地址，计算下一个棒子
+    switch (r_.type) {
+    case ALGO_TYPE::AM:
+        //判断AM光源是否开启
+        if(r_.level == -4)
         {
-            _amBriList.append(r_.res.mark[0]);
-            //            SP_LOG_INFO("am bri is:" + QString::number(r_.res.mark[0]));
-            //如果亮度个数大于计算的个数，先将第一个亮度值移除，再添加最新的亮度值，计算平均亮度
-            if(_amBriList.count() > SP_GRAINBUDS_BRI_CALC_CNT)
+            _algoAlarm = APP_ALARM_TYPE::AM_LIGHT_OFF;
+            if(_camAlarm == NO_ALARM)
             {
-                _amBriList.removeFirst();
-                float avgBri = calcAvgBri(ALGO_TYPE::AM);
-                //                SP_LOG_INFO("avgBri is:" + QString::number(avgBri));
-                if(avgBri > SP_GRAINBUDS_AM_LIGHT_MAX_BRI || avgBri < SP_GRAINBUDS_AM_LIGHT_MIN_BRI)
-                {
-                    SP_LOG_INFO(QString::number(SP_GRAINBUDS_AM_LIGHT_MAX_BRI));
-                    SP_LOG_INFO(QString::number(SP_GRAINBUDS_AM_LIGHT_MIN_BRI));
-                    SP_LOG_INFO("alarm avgBri:" + QString::number(avgBri));
-                    _algoAlarm = APP_ALARM_TYPE::LIGHT_ERR;
-                    if(_camAlarm == NO_ALARM)
-                    {
-                        QByteArray data;
-                        data.append(_algoAlarm);
-                        net_parameter netp(NET_ACTIONS::FRONT_ALARM, CALLER::PROC_CTL);
-                        netp.setValue(NET_PARAS::ALARM_MSG,data);
-                    }
-                    _amBriList.clear();
-                }
+                QByteArray data;
+                data.append(_algoAlarm);
+                net_parameter netp(NET_ACTIONS::FRONT_ALARM, CALLER::PROC_CTL);
+                netp.setValue(NET_PARAS::ALARM_MSG,data);
+                emit executeModbusDate(netp);
             }
         }
-        else
-        {
-
-        }
-
+        //判断是否有剩料
         if(r_.res.stat & 0x8)
         {
             SP_LOG_INFO("res mate");
@@ -294,47 +369,32 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
             if(r_.level != -2)
                 _contResMate = 0;
         }
-    }
-    else
-    {
+        //等级大于-1(识别出完整的棒)时，计算棒子的亮度
         if(r_.level > -1)
         {
-            SP_LOG_INFO("ac bri is:" + QString::number(r_.res.mark[0]));
+            _amBriList.append(r_.res.mark[0]);
+            //如果亮度个数大于计算的个数，先将第一个亮度值移除，再添加最新的亮度值，计算平均亮度
+            if(_amBriList.count() > SP_GRAINBUDS_BRI_CALC_CNT)
+            {
+                _amBriList.removeFirst();
+                float avgBri = calcAvgBri(ALGO_TYPE::AM);
+                //                SP_LOG_INFO("avgBri is:" + QString::number(avgBri));
+                if(avgBri > SP_GRAINBUDS_AM_LIGHT_MAX_BRI || avgBri < SP_GRAINBUDS_AM_LIGHT_MIN_BRI)
+                {
+                    SP_LOG_INFO("alarm avgBri:" + QString::number(avgBri));
+                    _algoAlarm = APP_ALARM_TYPE::LIGHT_ERR;
+                    if(_camAlarm == NO_ALARM)
+                    {
+                        QByteArray data;
+                        data.append(_algoAlarm);
+                        net_parameter netp(NET_ACTIONS::FRONT_ALARM, CALLER::PROC_CTL);
+                        netp.setValue(NET_PARAS::ALARM_MSG,data);
+                    }
+                    _amBriList.clear();
+                }
+            }
         }
-    }
 
-    if(/*r_.res.stat & 0x10*/r_.level == -4)
-    {
-        if(r_.type == AM)
-            _algoAlarm = APP_ALARM_TYPE::AM_LIGHT_OFF;
-        else
-            _algoAlarm = AC_LIGHT_OFF;
-        if(_camAlarm == NO_ALARM)
-        {
-            QByteArray data;
-            data.append(_algoAlarm);
-            net_parameter netp(NET_ACTIONS::FRONT_ALARM, CALLER::PROC_CTL);
-            netp.setValue(NET_PARAS::ALARM_MSG,data);
-            emit executeModbusDate(netp);
-        }
-    }
-    else
-    {
-        //        _algoAlarm = NO_ALARM;
-    }
-    ImageInfo img;
-    if(SP_GRAINBUDS_SAVE_ALL_PIC)
-        img.lineName = "a" + SP_GRAINBUDS_LINE_ID;
-    else
-        img.lineName = SP_GRAINBUDS_LINE_ID;
-    QString picName = QString::number(_totalResultCnt + 1) + "-" + fn_type_map[r_.type] + "-" + r_.time.toString("hh_mm_ss.zzz") + ".tif";
-    img.type = r_.type;
-    img.time = r_.time;
-    img.res = r_.res;
-    img.picName = picName;
-    //将结果添加到各相机的结果列表中，释放第一个拷贝的的图像地址，计算下一个棒子
-    switch (r_.type) {
-    case ALGO_TYPE::AM:
         _amlvlList.append(r_);
         if(r_.level == 0)
         {
@@ -378,13 +438,25 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
         {
             FRAME_MSG imgMsg = _amImgList.takeFirst();
             delete imgMsg.pImgBuf;
-            //            SP_LOG_INFO("new addr is:" + QString::number((unsigned int)imgMsg.pImgBuf,16));
         }
         //如果图像队列不为空，计算下一帧图像
         if(!_amImgList.isEmpty())
             emit callam(_amImgList.first());
         break;
     case ALGO_TYPE::AC:
+        //判断AC光源是否开启
+        if(r_.level == -4)
+        {
+            _algoAlarm = APP_ALARM_TYPE::AC_LIGHT_OFF;
+            if(_camAlarm == NO_ALARM)
+            {
+                QByteArray data;
+                data.append(_algoAlarm);
+                net_parameter netp(NET_ACTIONS::FRONT_ALARM, CALLER::PROC_CTL);
+                netp.setValue(NET_PARAS::ALARM_MSG,data);
+                emit executeModbusDate(netp);
+            }
+        }
         _aclvlList.append(r_);
         if(r_.level != -2 && (SP_GRAINBUDS_SAVE_ALL_PIC || (SP_GRAINBUDS_SAVE_ERR_PIC_BY_TRIG && (r_.level != 0 && r_.level != -2))))
         {
@@ -412,10 +484,7 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
         break;
     }
 
-    if(_amImgList.isEmpty() && _acImgList.isEmpty())
-        _algoBusy = false;
-    else
-        _algoBusy = true;
+
 
     //若初始化未结束
     if(!_resetFinish)
@@ -527,6 +596,11 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
 
         }
     }
+
+    if(_amImgList.isEmpty() && _acImgList.isEmpty())
+        _algoBusy = false;
+    else
+        _algoBusy = true;
 }
 
 void GrainBudsController::InitReady(ALGO_TYPE type_,QStringList featList)
@@ -695,6 +769,15 @@ void GrainBudsController::getPlcCmd()
     emit executeModbusDate(netp);
     net_parameter netp1(NET_ACTIONS::READ_BOW_MSG, CALLER::PROC_CTL);
     emit executeModbusDate(netp1);
+
+    QDateTime curTime = QDateTime::currentDateTime();
+    qint64 intvTime = _lastModbusResponseTime.secsTo(curTime);
+    if(intvTime > 10)
+    {
+        SP_LOG_WARN("timeout...");
+        plcConnectState(false);
+    }
+
 }
 
 void GrainBudsController::writeHeartBeat()
@@ -769,8 +852,10 @@ void GrainBudsController::handleUdp(const net_result & r_)
 
 void GrainBudsController::handleNetwork(const net_result & r_)
 {
+    _lastModbusResponseTime = QDateTime::currentDateTime();;
     bool startQueryPlcStat = true;
     bool isTimeOut = false;
+
     if(r_.hasContent(NET_RESULTS::NET_RES_READ_TIMEOUT))
     {
         uint32_t addr;
@@ -1014,7 +1099,7 @@ void GrainBudsController::handleNetwork(const net_result & r_)
 
         if(cmd & 0x10)
         {
-            SP_LOG_DEBUG("复位");
+            SP_LOG_INFO("复位");
             _algoResetFinish = false;
             emit newMessage(GRAINBUDS_MSGCODE::RESET_SYSTEM, "");
             if(_acImgList.isEmpty() && _amImgList.isEmpty())//没有正在计算中的图片
@@ -1058,6 +1143,7 @@ void GrainBudsController::handleNetwork(const net_result & r_)
 
 void GrainBudsController::plcConnectState(bool state)
 {
+    _continusQueryStatTimeOut = 0;
     if(state)
     {
         net_parameter netp(NET_ACTIONS::PLC_CONNECTED, CALLER::PROC_CTL);
@@ -1066,6 +1152,7 @@ void GrainBudsController::plcConnectState(bool state)
         _continusQueryStatTimeOut = 0;
         _findAllDevTimer->stop();
         _isPlcOnline = true;
+        _lastModbusResponseTime = QDateTime::currentDateTime();
     }
     else
     {
