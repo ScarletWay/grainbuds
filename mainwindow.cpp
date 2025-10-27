@@ -77,7 +77,7 @@ float calcLight(cv::Mat img)
     // 截取图像的一部分
     cv::Mat image = img(region_of_interest);
     cv::Mat imgGray;
-    cv::cvtColor(image, imgGray, CV_BGR2GRAY);
+    cv::cvtColor(image, imgGray, cv::COLOR_BGR2GRAY);
     cv::Scalar grayScalar = cv::mean(imgGray);
     float imgGrayLight = grayScalar.val[0];
     return imgGrayLight;

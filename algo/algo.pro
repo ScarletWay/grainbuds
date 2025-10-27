@@ -15,12 +15,13 @@ QMAKE_MAC_SDK = macosx10.13
 
 
 
-algo_stable_path = ../../../algo_virgo/vck
+algo_stable_path = ../../vck
 INCLUDEPATH += \
                $${algo_stable_path}/modules/vck/include \
                $${algo_stable_path}/modules/vckna/include \
                $${algo_stable_path}/modules/vcknn/include \
                /usr/local/include \
+               /usr/include/opencv4 \
                $${algo_stable_path}/prog
 
 DEPENDPATH += $$PWD/.

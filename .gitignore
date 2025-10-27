@@ -13,4 +13,4 @@ algo/algo_exe.pro.user
 algo/Makefile
 libs/mysql_driver/*
 libs/qwt/*
-
+build-algo-Desktop-Debug

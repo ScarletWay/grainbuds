@@ -5,20 +5,25 @@
 #-------------------------------------------------
 system(cd $$PWD && qmake algo.pro CONFIG+=linux CONFIG+=release && make -j8)
 
-algo_stable_path = ../../../algo_virgo/vck
+algo_stable_path = ../../vck/vcklib/
 
-INCLUDEPATH += $$PWD/$${algo_stable_path}/prog \
-               $$PWD/$${algo_stable_path}/modules/vck/include \
-               $$PWD/$${algo_stable_path}/modules/vckna/include \
-               $$PWD/$${algo_stable_path}/modules/vcknn/include \
-               /usr/local/include
+INCLUDEPATH += $$PWD/$${algo_stable_path}/include \
+               $$PWD/$${algo_stable_path}/include/CSerialPort \
+               $$PWD/$${algo_stable_path}/include/vck \
+               $$PWD/$${algo_stable_path}/include/vckna \
+               $$PWD/$${algo_stable_path}/include/vcknn \
+               /usr/local/include \
+               /usr/include/opencv4 \
+               /usr/include/eigen3
+
+
 
 linux{
-        LIBS += -L$${algo_stable_path}/build/prog -lkfs_fld \
-                -L$${algo_stable_path}/build/prog -lkfs_bld \
-                -L$${algo_stable_path}/build/prog -lkfs_crk \
-                -L$${algo_stable_path}/build/modules/vck -lvck \
-                -L$${algo_stable_path}/build/modules/vckna -lvckna \
+        LIBS += -L$${algo_stable_path}/lib -lkfs_fld \
+                -L$${algo_stable_path}/lib -lkfs_bld \
+                -L$${algo_stable_path}/lib -lkfs_crk \
+                -L$${algo_stable_path}/lib -lvck \
+                -L$${algo_stable_path}/lib -lvckna \
                 -L$$PWD/linux -lalgo \
                 -L/usr/local/lib -lopencv_imgcodecs \
                 -L/usr/local/lib -lopencv_imgproc \
