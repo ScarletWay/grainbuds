@@ -947,35 +947,6 @@ void MainWindow::on_rad_allAlgoImg_clicked()
     controller->setShowImg(true);
 }
 
-void MainWindow::on_btn_writeReg_clicked()
-{
-    QString text = ui->textEdit->toPlainText();
-    bool isok = false;
-    int i = 0;
-    int i2c[2];
-    foreach (QString t, text.split(",")) {
-        int reg = t.toInt(&isok, 16);
-        if(isok)
-        {
-            i2c[i] = reg;
-        }
-        else
-            break;
-        ++i;
-    }
-
-    if(i == 2)
-    {
-        ui->txt_spMsg->append(TEXT_LOG("write " + text));
-        ui->txt_spMsg->verticalScrollBar()->setValue(ui->txt_spMsg->verticalScrollBar()->maximum());
-    }
-    else
-    {
-        ui->textEdit->append("<font color='red'> error!</font>");
-    }
-
-}
-
 void MainWindow::on_btn_guide_clicked()
 {
     ui->txt_spMsg->append(TEXT_LOG("run guide "));

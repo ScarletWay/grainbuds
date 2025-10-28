@@ -111,8 +111,6 @@ private slots:
 
     void on_rad_algoImg_clicked();
 
-    void on_btn_writeReg_clicked();
-
     void on_rad_SingleByAlgo_clicked();
 
     void on_rad_allAlgoImg_clicked();
