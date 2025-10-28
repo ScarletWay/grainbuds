@@ -164,7 +164,6 @@ MainWindow::MainWindow(QWidget *parent) :
     controller->moveToThread(tcontroller);
     connect(tcontroller, &QThread::started, controller, &GrainBudsController::init);
     connect(controller, &GrainBudsController::newMessage, this, &MainWindow::handleNewMessage);
-    connect(controller, &GrainBudsController::RemoteAction, this, &MainWindow::handleRemoteAction);
     connect(controller, &GrainBudsController::algoResult, this, &MainWindow::getAlgoResult);
     connect(controller, &GrainBudsController::syncClock, this, &MainWindow::syncClock);
     connect(controller, &GrainBudsController::newTrig, this, &MainWindow::interruptedHandler);
@@ -198,8 +197,6 @@ MainWindow::MainWindow(QWidget *parent) :
     ui->lbl_ver->setText(ver.join("\n"));
 
     //    initAlgo();
-
-    ui->rad_noImg->click();
 
     if(!SP_VENUS_GRAINBUDS_SETTING_INSTANCE.isAutoTrig())
         on_rad_hw_clicked();
@@ -405,28 +402,6 @@ GX_STATUS MainWindow::openDevice(int no_)
 }
 void MainWindow::initUI()
 {
-    // save file option
-    if(_isSaveLocal)
-        ui->rad_local->setChecked(true);
-    else
-        ui->rad_ftp->setChecked(true);
-
-    if(_saveOption == SAVE_FILE_OPTION::NO_FILE)
-    {
-        ui->rad_noFile->setChecked(true);
-        controller->setSaveImg(false);
-    }
-    else if(_saveOption == SAVE_FILE_OPTION::SINGLE_FILE)
-    {
-        ui->rad_SingleFile->setChecked(true);
-        controller->setSaveImg(true);
-    }
-    else if(_saveOption == SAVE_FILE_OPTION::MULTI_FILE)
-    {
-        ui->rad_multiFile->setChecked(true);
-        controller->setSaveImg(false);
-    }
-
     switch (_showImg) {
     case SHOWIMG_ENUM::SHOWNOIMG:
         ui->rad_algoImg->setChecked(true);
@@ -448,31 +423,8 @@ void MainWindow::initUI()
         break;
     }
 
-    // file format mode
-    if ((_file_Format & FILE_FORMAT::FILE_FORMAT_RAW32) == FILE_FORMAT::FILE_FORMAT_RAW32)
-        ui->chk_raw32->setChecked(true);
-    if ((_file_Format & FILE_FORMAT::FILE_FORMAT_RAW8) == FILE_FORMAT::FILE_FORMAT_RAW8)
-        ui->chk_raw8->setChecked(true);
-    if ((_file_Format & FILE_FORMAT::FILE_FORMAT_BMP) == FILE_FORMAT::FILE_FORMAT_BMP)
-        ui->chk_bmp->setChecked(true);
-    if ((_file_Format & FILE_FORMAT::FILE_FORMAT_BMP8) == FILE_FORMAT::FILE_FORMAT_BMP8)
-        ui->chk_bmp8->setChecked(true);
-
     // set ftp settings
     on_btn_ftpReset_clicked();
-
-    if(_callAlg)
-        ui->rad_callAlgo->setChecked(true);
-    else
-        ui->rad_notCallAlgo->setChecked(true);
-
-    ui->txt_ftpAddr->setText(SP_GRAINBUDS_FTP_IP);
-    ui->txt_ftpUser->setText(SP_GRAINBUDS_FTP_USER);
-    ui->txt_ftppass->setText(SP_GRAINBUDS_FTP_PASSWD);
-
-    _url.setHost(ui->txt_ftpAddr->text());
-    _url.setUserName(ui->txt_ftpUser->text());
-    _url.setPassword(ui->txt_ftppass->text());
 
     ui->lbl_ver->setText(ver.join("\n"));
 }
@@ -793,6 +745,18 @@ void MainWindow::syncClock(int redun_, int fpga)
 
 void MainWindow::getAlgoResult( const GrainBudsResult & v_)
 {
+    if(v_.level > -2)
+    {
+        _totalcnt++;
+    }
+
+    if(v_.level >= 0)
+    {
+        _goodcnt++;
+    }
+
+    updateStatic();
+
     if (!_showalgoResult)
         return;
     QStringList desc;
@@ -800,100 +764,6 @@ void MainWindow::getAlgoResult( const GrainBudsResult & v_)
     ui->txt_algoResult->append(desc.join("\n"));
     ui->txt_algoResult->verticalScrollBar()->setValue(ui->txt_algoResult->verticalScrollBar()->maximum());
 
-}
-
-void MainWindow::handleRemoteAction(QJsonObject settings)
-{
-    if (settings.contains("openftp"))
-    {
-        bool openftp = settings["openftp"].toBool();
-        if(openftp)
-        {
-            _saveOption = SAVE_FILE_OPTION::SINGLE_ALGO_FILE;
-            ui->rad_ftp->setChecked(true);
-            on_rad_ftp_clicked();
-            ui->txt_ftpAddr->setText(settings["ftpaddr"].toString());
-            ui->txt_ftpUser->setText(settings["ftpuser"].toString());
-            ui->txt_ftppass->setText(settings["ftppass"].toString());
-
-            if(settings.contains("imgbmp"))
-            {
-                bool imgbmp = settings["imgbmp"].toBool();
-                ui->chk_bmp->setChecked(imgbmp);
-                on_chk_bmp_stateChanged(imgbmp);
-            }
-            else
-            {
-                ui->chk_bmp->setChecked(false);
-                on_chk_bmp_stateChanged(false);
-            }
-
-            if(settings.contains("imgbmp8"))
-            {
-                bool imgbmp = settings["imgbmp8"].toBool();
-                ui->chk_bmp8->setChecked(imgbmp);
-                on_chk_bmp8_stateChanged(imgbmp);
-            }
-            else
-            {
-                ui->chk_bmp8->setChecked(false);
-                on_chk_bmp8_stateChanged(false);
-            }
-
-            if(settings.contains("imgraw"))
-            {
-                bool imgbmp = settings["imgraw"].toBool();
-                ui->chk_bmp8->setChecked(imgbmp);
-                on_chk_bmp8_stateChanged(imgbmp);
-            }
-            else
-            {
-                ui->chk_raw32->setChecked(false);
-                on_chk_raw32_stateChanged(false);
-            }
-
-            if(settings.contains("imgraw8"))
-            {
-                bool imgbmp = settings["imgraw8"].toBool();
-                ui->chk_raw8->setChecked(imgbmp);
-                on_chk_raw8_stateChanged(imgbmp);
-            }
-            else
-            {
-                ui->chk_raw8->setChecked(false);
-                on_chk_raw8_stateChanged(false);
-            }
-
-            bool imgh1 = settings["imgh1"].toBool();
-            bool imgh2 = settings["imgh2"].toBool();
-
-            ui->rad_camera1->setChecked(imgh1);
-            on_rad_camera1_clicked();
-            ui->rad_camera2->setChecked(imgh2);
-            on_rad_camera2_clicked();
-
-            if (imgh1)
-                on_rad_camera1_clicked();
-
-            if (imgh2)
-                on_rad_camera2_clicked();
-
-
-            this->on_btn_ftpOK_clicked();
-        }
-        else
-        {
-            _saveOption = SAVE_FILE_OPTION::NO_FILE;
-            ui->rad_local->setChecked(true);
-            on_rad_local_clicked();
-            ui->rad_noFile->setChecked(true);
-            on_rad_noFile_clicked();
-        }
-    }
-    else
-    {
-        _saveOption = SAVE_FILE_OPTION::NO_FILE;
-    }
 }
 
 void MainWindow::generateStatus()
@@ -928,7 +798,6 @@ void MainWindow::on_rad_hw_clicked()
             //            GX_VERIFY_NO_RET(emStatus);
         }
     }
-    ui->rad_hw->setChecked(true);
 }
 
 void MainWindow::on_rad_software_clicked()
@@ -945,7 +814,6 @@ void MainWindow::on_rad_software_clicked()
         }
     }
     softTrigTimer->start();
-    ui->rad_software->setChecked(true);
 }
 
 void MainWindow::on_rad_once_clicked()
@@ -972,41 +840,6 @@ void MainWindow::on_rad_once_clicked()
             ui->txt_spMsg->append(TEXT_LOG("camera not ready"));
         }
     }
-    ui->rad_once->setChecked(true);
-}
-
-
-void MainWindow::on_chk_raw32_stateChanged(int)
-{
-    if(ui->chk_raw32->isChecked())
-        _file_Format = _file_Format | FILE_FORMAT::FILE_FORMAT_RAW32;
-    else
-        _file_Format = _file_Format & ( ~ FILE_FORMAT::FILE_FORMAT_RAW32);
-}
-
-void MainWindow::on_chk_raw8_stateChanged(int)
-{
-    if(ui->chk_raw8->isChecked())
-        _file_Format = _file_Format | FILE_FORMAT::FILE_FORMAT_RAW8;
-    else
-        _file_Format = _file_Format & ( ~ FILE_FORMAT::FILE_FORMAT_RAW8);
-
-}
-
-void MainWindow::on_chk_bmp_stateChanged(int)
-{
-    if(ui->chk_bmp->isChecked())
-        _file_Format = _file_Format | FILE_FORMAT::FILE_FORMAT_BMP;
-    else
-        _file_Format = _file_Format & (~FILE_FORMAT::FILE_FORMAT_BMP);
-}
-
-void MainWindow::on_chk_bmp8_stateChanged(int)
-{
-    if(ui->chk_bmp8->isChecked())
-        _file_Format = _file_Format | FILE_FORMAT::FILE_FORMAT_BMP8;
-    else
-        _file_Format = _file_Format & (~FILE_FORMAT::FILE_FORMAT_BMP8);
 }
 
 void MainWindow::on_rad_noFile_clicked()
@@ -1049,32 +882,11 @@ void MainWindow::on_rad_callAlgo_clicked()
     ui->txt_spMsg->verticalScrollBar()->setValue(ui->txt_spMsg->verticalScrollBar()->maximum());
 }
 
-void MainWindow::on_btn_ftpOK_clicked()
-{
-    QString ip = ui->txt_ftpAddr->text();
-    QString user = ui->txt_ftpUser->text();
-    QString pass = ui->txt_ftppass->text();
-
-    SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setFtp_ip(ip);
-    SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setFtp_user(user);
-    SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setFtp_passwd(pass);
-    _appIni->sync();
-
-    _url.setHost(ip);
-    _url.setUserName(user);
-    _url.setPassword(pass);
-}
-
 void MainWindow::on_btn_ftpReset_clicked()
 {
     QString ip = SP_GRAINBUDS_FTP_IP;
     QString user = SP_GRAINBUDS_FTP_USER;
     QString pass = SP_GRAINBUDS_FTP_PASSWD;
-
-    QLineEdit * ftpaddr = ui->txt_ftpAddr;
-    ftpaddr->setText(ip);
-    ui->txt_ftpUser->setText(user);
-    ui->txt_ftppass->setText(pass);
 
     _url.setHost(ip);
     _url.setUserName(user);
@@ -1092,18 +904,13 @@ void MainWindow::on_btn_algoReset_clicked()
     //    initAlgo();
 }
 
-void MainWindow::on_rad_camera1_clicked()
+void MainWindow::on_bntReset_clicked()
 {
-    chead = CAMERA_HEAD_1;
-    ui->txt_spMsg->append(TEXT_LOG("switch to head 1"));
-    ui->txt_spMsg->verticalScrollBar()->setValue(ui->txt_spMsg->verticalScrollBar()->maximum());
+    _totalcnt = 0;
+    _goodcnt = 0;
+    ui->lblIncome->setText("0");
 
-}
-
-void MainWindow::on_rad_camera2_clicked()
-{
-    chead = CAMERA_HEAD_2;
-    ui->txt_spMsg->append(TEXT_LOG("switch to head 2"));
+    ui->txt_spMsg->append(TEXT_LOG("reset count"));
     ui->txt_spMsg->verticalScrollBar()->setValue(ui->txt_spMsg->verticalScrollBar()->maximum());
 
 }
@@ -1861,5 +1668,19 @@ bool MainWindow::setExp(ALGO_TYPE t_,cv::Mat& mat)
     }
     if(_setMode && !finish)
         on_rad_once_clicked();
+}
+
+void MainWindow::updateStatic()
+{
+    ui->lblIncome->setText(QString::number(_totalcnt));
+    ui->lblIncome->setText(QString::number(_goodcnt));
+    if(_totalcnt ==0)
+    {
+        ui->lblRate->setText("N/A");
+    }
+    else
+    {
+        ui->lblRate->setText(QString::number(_goodcnt * 100 / _totalcnt, 'g', 2));
+    }
 }
 

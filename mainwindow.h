@@ -66,7 +66,6 @@ private slots:
     void SetTime();
     void handleNewMessage(GRAINBUDS_MSGCODE, const QString &);
     void trigger_once();
-    void handleRemoteAction(QJsonObject);
     void on_pushButton_clicked();
     // only for CCD_adapter
     void interruptedHandler(unsigned int * ptr_am, unsigned int* ptr_ac, unsigned int* ptr_bc);
@@ -81,14 +80,6 @@ private slots:
 
     void on_rad_once_clicked();
 
-    void on_chk_raw32_stateChanged(int arg1);
-
-    void on_chk_raw8_stateChanged(int arg1);
-
-    void on_chk_bmp_stateChanged(int arg1);
-
-    void on_chk_bmp8_stateChanged(int arg1);
-
     void on_rad_noFile_clicked();
 
     void on_rad_SingleFile_clicked();
@@ -98,8 +89,6 @@ private slots:
     void on_rad_notCallAlgo_clicked();
 
     void on_rad_callAlgo_clicked();
-
-    void on_btn_ftpOK_clicked();
 
     void on_btn_ftpReset_clicked();
 
@@ -114,9 +103,7 @@ private slots:
     void syncClock(int, int);
     void getAlgoResult(const GrainBudsResult &);
 
-    void on_rad_camera1_clicked();
-
-    void on_rad_camera2_clicked();
+    void on_bntReset_clicked();
 
     void on_rad_noImg_clicked();
 
@@ -166,6 +153,7 @@ private :
     GX_STATUS setCameraIp();
     void getLocalIp();
     bool setExp(ALGO_TYPE,cv::Mat &);
+    void updateStatic();
 
 private slots:
     void slotShowImage(GX_FRAME_CALLBACK_PARAM& pFrame);
@@ -264,6 +252,8 @@ private:
     double _curExp = -1;
     double _curGain = -1;
     bool _firstAdjust;
+    int _totalcnt = 0;
+    int _goodcnt = 0;
 
 signals:
     void camOffLine(int);
