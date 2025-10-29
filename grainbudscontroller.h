@@ -141,6 +141,7 @@ signals:
     void lostImage(GX_FRAME_CALLBACK_PARAM &);
     void setExp(ALGO_TYPE);
     void readElec(const net_parameter &);
+    void stickLevel(int);
 
 public slots:
     void init();

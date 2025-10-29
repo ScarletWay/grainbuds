@@ -167,6 +167,7 @@ MainWindow::MainWindow(QWidget *parent) :
     connect(controller, &GrainBudsController::algoResult, this, &MainWindow::getAlgoResult);
     connect(controller, &GrainBudsController::syncClock, this, &MainWindow::syncClock);
     connect(controller, &GrainBudsController::newTrig, this, &MainWindow::interruptedHandler);
+    connect(controller, &GrainBudsController::stickLevel, this, &MainWindow::handleSticklvl);
     connect(this, &MainWindow::algoInit, controller, &GrainBudsController::algoInit);
     connect(this,&MainWindow::newImage,controller,&GrainBudsController::handleNewImage);
     connect(this,&MainWindow::camInit,controller,&GrainBudsController::handleCamInit);
@@ -745,18 +746,6 @@ void MainWindow::syncClock(int redun_, int fpga)
 
 void MainWindow::getAlgoResult( const GrainBudsResult & v_)
 {
-    if(v_.level > -2)
-    {
-        _totalcnt++;
-    }
-
-    if(v_.level >= 0)
-    {
-        _goodcnt++;
-    }
-
-    updateStatic();
-
     if (!_showalgoResult)
         return;
     QStringList desc;
@@ -1655,3 +1644,14 @@ void MainWindow::updateStatic()
     }
 }
 
+void MainWindow::handleSticklvl(int lvl)
+{
+    if(lvl > 0)
+    {
+        _totalcnt++;
+        if(lvl > 2)
+            _goodcnt++;
+
+        updateStatic();
+    }
+}

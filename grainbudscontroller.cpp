@@ -546,6 +546,8 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
             //将等级添加到算法结果队列
             _algoResList.append(lvl);
 
+            emit stickLevel(lvl);
+
             //上传数据到influxdb
             QJsonArray dataArray;
             QJsonObject dataObj;

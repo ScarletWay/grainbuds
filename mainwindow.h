@@ -127,6 +127,8 @@ private slots:
 
     void handleSetExp(ALGO_TYPE);
 
+    void handleSticklvl(int);
+
 private :
     void SysInfo();
     void initCamera();
