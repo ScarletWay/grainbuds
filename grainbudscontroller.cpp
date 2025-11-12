@@ -535,7 +535,13 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
                 lvl = SP_GRAINBUDS_DEFAULT_ALGO_LVL;
             }
             else
+            {
                 lvl = 2;
+                if((amRes.res.stat & 0x32 ) || (acRes.res.stat&0x32))
+                {
+                    lvl = 1;
+                }
+            }
             SP_LOG_INFO("stick lvl is:" + QString::number(lvl));
             _totalResultCnt++;
             SP_LOG_INFO("stick cnt is:" + QString::number(_totalResultCnt));

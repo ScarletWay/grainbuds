@@ -128,7 +128,7 @@ linux {
     camsetting_ini_files = $$PWD/grainbuds.ini \
                            $$PWD/algo.ini             \
                            $$PWD/default_style.qss  \
-                           $$PWD/data.raw    \
+                           #$$PWD/data.raw    \
                            $$PWD/update.sh
 
     copy_camsetting_ini.commands = $(COPY_DIR) $$PWD/*.ini $$OUT_PWD

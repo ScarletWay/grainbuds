@@ -36,8 +36,12 @@ void ::net_Modbus::initObject()
     connect(_connectedTimer, &QTimer::timeout, this, &net_Modbus::connectToServer);
 
     _modbusDevice = new QModbusTcpClient;
+//    _modbusDevice->setConnectionParameter(QModbusDevice::NetworkPortParameter, SP_GRAINBUDS_PLC_PORT);
     _modbusDevice->setConnectionParameter(QModbusDevice::NetworkPortParameter, SP_GRAINBUDS_PLC_PORT);
+    SP_LOG_INFO(QString::number(SP_GRAINBUDS_PLC_PORT));
+//    _modbusDevice->setConnectionParameter(QModbusDevice::NetworkAddressParameter, SP_GRAINBUDS_PLC_IP);
     _modbusDevice->setConnectionParameter(QModbusDevice::NetworkAddressParameter, SP_GRAINBUDS_PLC_IP);
+    SP_LOG_INFO(SP_GRAINBUDS_PLC_IP);
     _modbusDevice->setTimeout(_replyOutTime);
     _modbusDevice->setNumberOfRetries(0);
     connect(_modbusDevice,&QModbusClient::stateChanged,this,&net_Modbus::onStateChanged);

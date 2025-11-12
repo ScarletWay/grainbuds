@@ -46,6 +46,6 @@ HEADERS += \
            $$PWD/$${algo_stable_path}/prog/blda.h \
            $$PWD/$${algo_stable_path}/prog/crka.h
 
-system(cp $${algo_stable_path}/build/modules/vckna/libvckna.so* $${algo_stable_path}/build/modules/vck/libvck.so* $${algo_stable_path}/build/prog/libkfs_fld.so* $${algo_stable_path}/build/prog/libkfs_bld.so* $${algo_stable_path}/build/prog/libkfs_crk.so* $$DESTDIR)
+system(cp -a $${algo_stable_path}/build/modules/vckna/libvckna.so* $${algo_stable_path}/build/modules/vck/libvck.so* $${algo_stable_path}/build/prog/libkfs_fld.so* $${algo_stable_path}/build/prog/libkfs_bld.so* $${algo_stable_path}/build/prog/libkfs_crk.so* $$DESTDIR)
 
 
