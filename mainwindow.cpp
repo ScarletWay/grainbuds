@@ -141,7 +141,9 @@ MainWindow::MainWindow(QWidget *parent) :
     }
 
     imglbl = new ImageLabel();
+//    ui->imageLayout->removeWidget(ui->imglbl);
     ui->grid_img->addWidget(imglbl,0,0);
+//    ui->imglbl->deleteLater();
 
     startupTime = QDateTime::currentDateTime();
 
@@ -1361,7 +1363,8 @@ void MainWindow::getLocalIp()
         {
             ip = entry.ip().toString();
             QStringList l = ip.split(".");
-            if(l.length() != 4){
+            if(l.length() != 4)
+            {
                 ip.clear();
                 continue;
             }
@@ -1637,7 +1640,7 @@ bool MainWindow::setExp(ALGO_TYPE t_,cv::Mat& mat)
 void MainWindow::updateStatic()
 {
     ui->lblIncome->setText(QString::number(_totalcnt));
-    ui->lblIncome->setText(QString::number(_goodcnt));
+    ui->lblGood->setText(QString::number(_goodcnt));
     if(_totalcnt ==0)
     {
         ui->lblRate->setText("N/A");
@@ -1650,10 +1653,10 @@ void MainWindow::updateStatic()
 
 void MainWindow::handleSticklvl(int lvl)
 {
-    if(lvl > 0)
+    if(lvl >= 0 && lvl < 3)
     {
         _totalcnt++;
-        if(lvl > 2)
+        if(lvl == 0)
             _goodcnt++;
 
         updateStatic();

@@ -38,11 +38,15 @@ void net_udp::initObject()
         {
             ip = entry.ip().toString();
             QStringList l = ip.split(".");
-//            SP_LOG_INFO(l[0] + "," + l[1]);
+            if(l.length() != 4)
+            {
+                ip.clear();
+                continue;
+            }
 #ifdef _TEST
             if(l[0] == "192" && l[1] =="168")//ip for data(plc)
 #else
-            if(l[0] == "20" && l[1] =="0" && QString(l[2]).length() < 3)//ip for data(plc)
+            if(l[0] == "192" && l[1] =="168" && QString(l[2]).length() < 3)//ip for data(plc)
 #endif
             {
                 _localIp = ip;

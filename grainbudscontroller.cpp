@@ -17,6 +17,7 @@ using namespace Speedpro::Venus::GrainBuds;
 #define MIN_FEEDING_INTVL 100
 #define CAM_ERR_LVL 5
 #define ALGO_PAT_DIR QString("/mnt/pat_dir/grainbuds/%0/%1/").arg(SP_GRAINBUDS_LINE_ID).arg(SP_GRAINBUDS_CHAIN_NAME)
+//int ZWCnt = 0;
 
 GrainBudsController::GrainBudsController(QObject *parent) : QObject(parent)
 {
@@ -112,6 +113,7 @@ void GrainBudsController::reset()
     //复位棒子个数，清空算法队列和弓弯队列,并给
     _totalResultCnt = SP_GRAINBUDS_CAM_OFFSET_CNT;
     _algoResList.clear();
+//    ZWCnt = 0;
     _bowResList.clear();
     for(int i = 0; i < SP_GRAINBUDS_CAM_OFFSET_CNT; i ++)
     {
@@ -525,7 +527,11 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
             else if(lvl_ac == -1)//-1是不良品
                 lvl_ac = 3;
 
-            lvl = std::max(lvl_am,lvl_ac);
+//            lvl = std::max(lvl_am,lvl_ac);
+//
+            lvl = lvl_ac;
+//
+//
             if(lvl == 0)
                 lvl = 0;
             else if(lvl == -2)
@@ -537,11 +543,23 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
             else
             {
                 lvl = 2;
-                if((amRes.res.stat & 0x32 ) || (acRes.res.stat&0x32))
+                if(amRes.res.stat & 0x32)
                 {
                     lvl = 1;
                 }
             }
+
+
+            ///////
+//            int tmp = ((ZWCnt+5) % 20)/5;
+//            lvl = tmp;
+//            if(lvl == 2 || lvl ==3){
+//                lvl = 5-lvl;
+//            }
+//            ZWCnt ++;
+            ///////
+
+
             SP_LOG_INFO("stick lvl is:" + QString::number(lvl));
             _totalResultCnt++;
             SP_LOG_INFO("stick cnt is:" + QString::number(_totalResultCnt));

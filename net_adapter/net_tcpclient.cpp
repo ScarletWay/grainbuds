@@ -25,8 +25,8 @@ net_TcpClient::~net_TcpClient()
 
     if(_socket)
     {
-        disconnect(_socket, &QTcpSocket::readyRead, this, &net_TcpClient::readyRead);
-        disconnect(_socket, &QTcpSocket::stateChanged, this, &net_TcpClient::stateChanged);
+//        disconnect(_socket, &QTcpSocket::readyRead, this, &net_TcpClient::readyRead);
+//        disconnect(_socket, &QTcpSocket::stateChanged, this, &net_TcpClient::stateChanged);
         delete _socket;
         _socket = nullptr;
     }
@@ -84,8 +84,8 @@ void net_TcpClient::initObject()
     _socket = new QTcpSocket();
     //    _socket->setSocketOption(QAbstractSocket::KeepAliveOption,1);
     _socket->setSocketOption(QAbstractSocket::LowDelayOption,1);//立即发送ｔｃｐ消息，不要等待
-    connect(_socket, &QTcpSocket::readyRead, this, &net_TcpClient::readyRead);
-    connect(_socket, &QTcpSocket::stateChanged, this, &net_TcpClient::stateChanged);
+//    connect(_socket, &QTcpSocket::readyRead, this, &net_TcpClient::readyRead);
+//    connect(_socket, &QTcpSocket::stateChanged, this, &net_TcpClient::stateChanged);
 }
 
 void net_TcpClient::stateChanged(QAbstractSocket::SocketState state_)
