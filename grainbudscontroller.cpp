@@ -398,31 +398,6 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
         }
 
         _amlvlList.append(r_);
-        if(r_.level == 0)
-        {
-            _contDefCnt = 0;
-            if(_algoAlarm == QUALITY_UNUSUAL)
-            {
-                _algoAlarm = NO_ALARM;
-            }
-        }
-        else if(r_.level > -2)
-        {
-            _contDefCnt++;
-        }
-        if(_contDefCnt > SP_GRAINBUDS_CONT_DEF_CNT)
-        {
-            _algoAlarm = QUALITY_UNUSUAL;
-            _contDefCnt = 0;
-            if(_camAlarm == NO_ALARM)
-            {
-                QByteArray data;
-                data.append(_algoAlarm);
-                net_parameter netp(NET_ACTIONS::FRONT_ALARM, CALLER::PROC_CTL);
-                netp.setValue(NET_PARAS::ALARM_MSG,data);
-                emit executeModbusDate(netp);
-            }
-        }
 
         if(r_.level != -2 && (SP_GRAINBUDS_SAVE_ALL_PIC || (SP_GRAINBUDS_SAVE_ERR_PIC_BY_TRIG && (r_.level != 0 && r_.level != -2))))
         {
@@ -571,6 +546,32 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
             _algoResList.append(lvl);
 
             emit stickLevel(lvl);
+
+            if(lvl == 0)
+            {
+                _contDefCnt = 0;
+                if(_algoAlarm == QUALITY_UNUSUAL)
+                {
+                    _algoAlarm = NO_ALARM;
+                }
+            }
+            else if(lvl > 0 && lvl < 3)
+            {
+                _contDefCnt++;
+            }
+            if(_contDefCnt > SP_GRAINBUDS_CONT_DEF_CNT)
+            {
+                _algoAlarm = QUALITY_UNUSUAL;
+                _contDefCnt = 0;
+                if(_camAlarm == NO_ALARM)
+                {
+                    QByteArray data;
+                    data.append(_algoAlarm);
+                    net_parameter netp(NET_ACTIONS::FRONT_ALARM, CALLER::PROC_CTL);
+                    netp.setValue(NET_PARAS::ALARM_MSG,data);
+                    emit executeModbusDate(netp);
+                }
+            }
 
             //上传数据到influxdb
             QJsonArray dataArray;
