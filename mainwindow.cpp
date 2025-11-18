@@ -91,7 +91,8 @@ MainWindow::MainWindow(QWidget *parent) :
     softTrigTimer(new QTimer),
     streamTrigTimer(new QTimer),
     _callAlgoTimer(new QTimer),
-    logTimer(new QTimer)
+    logTimer(new QTimer),
+    outputTimer(new QTimer)
 {
     ui->setupUi(this);
     connect(this,&MainWindow::newImage,this,&MainWindow::slotShowImage);
@@ -132,6 +133,11 @@ MainWindow::MainWindow(QWidget *parent) :
     logTimer->setInterval(5 * 60 * 1000);
     logTimer->start();
     SP_LOG_INFO("log init success");
+
+    connect(outputTimer, &QTimer::timeout, this, &MainWindow::updateOutput);
+    outputTimer->setInterval(5 * 1000);
+    outputTimer->start();
+
 
     _mypoint = this;
     QFile themeFile("default_style.qss");
@@ -1660,5 +1666,32 @@ void MainWindow::handleSticklvl(int lvl)
             _goodcnt++;
 
         updateStatic();
+
+        StickResult sr;
+        sr.isGood = lvl == 0;
+
+        historyData.append(sr);
     }
+}
+
+void MainWindow::updateOutput()
+{
+    const QDateTime now = QDateTime::currentDateTime();
+    const QDateTime threshold = now.addSecs(-10 * 60);
+
+    while(historyData.count() > 0)
+    {
+        if(historyData[0].time < threshold)
+            historyData.pop_front();
+    }
+
+    int goodCnt = 0;
+    for(const auto& item : historyData)
+    {
+        if(item.isGood)
+            ++goodCnt;
+    }
+
+    ui->lblOutput->setText(QString::number(goodCnt));
+    ui->lblOutputHour->setText(QString::number(goodCnt * 6));
 }

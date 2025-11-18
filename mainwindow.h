@@ -11,6 +11,7 @@
 
 #include <QMainWindow>
 #include <QtCore>
+#include <QDateTime>
 #include "grainbudscontroller.h"
 #include "Common.h"
 
@@ -43,6 +44,12 @@ enum bri_stat
     NORMAL,
     LESSTHAN,
     MORETHAN,
+};
+
+struct StickResult
+{
+    bool isGood = false;
+    QDateTime time = QDateTime::currentDateTime();
 };
 
 class MainWindow : public QMainWindow
@@ -129,6 +136,8 @@ private slots:
 
     void handleSticklvl(int);
 
+    void updateOutput();
+
 private :
     void SysInfo();
     void initCamera();
@@ -169,6 +178,7 @@ private:
     QTimer *softTrigTimer;
     QTimer *streamTrigTimer;
     QTimer *logTimer;
+    QTimer *outputTimer;
     int rgbgain[4] {33,26,26,38};
     QDateTime startupTime;
     unsigned int * argbData = nullptr;
@@ -254,6 +264,7 @@ private:
     bool _firstAdjust;
     int _totalcnt = 0;
     int _goodcnt = 0;
+    QList<StickResult> historyData;
 
 signals:
     void camOffLine(int);
