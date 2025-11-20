@@ -901,11 +901,12 @@ void MainWindow::on_btn_algoReset_clicked()
     //    initAlgo();
 }
 
-void MainWindow::on_bntReset_clicked()
+void MainWindow::on_btnReset_clicked()
 {
     _totalcnt = 0;
     _goodcnt = 0;
     ui->lblIncome->setText("0");
+    ui->lblGood->setText("0");
 
     ui->txt_spMsg->append(TEXT_LOG("reset count"));
     ui->txt_spMsg->verticalScrollBar()->setValue(ui->txt_spMsg->verticalScrollBar()->maximum());
@@ -1679,9 +1680,8 @@ void MainWindow::updateOutput()
     const QDateTime now = QDateTime::currentDateTime();
     const QDateTime threshold = now.addSecs(-10 * 60);
 
-    while(historyData.count() > 0)
+    while(historyData.count() > 0 && historyData[0].time < threshold)
     {
-        if(historyData[0].time < threshold)
             historyData.pop_front();
     }
 

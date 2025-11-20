@@ -399,7 +399,7 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
 
         _amlvlList.append(r_);
 
-        if(r_.level != -2 && (SP_GRAINBUDS_SAVE_ALL_PIC || (SP_GRAINBUDS_SAVE_ERR_PIC_BY_TRIG && (r_.level != 0 && r_.level != -2))))
+        if(SP_GRAINBUDS_SAVE_ALL_PIC || (SP_GRAINBUDS_SAVE_ERR_PIC_BY_TRIG && (r_.level != 0 && r_.level != -2)))
         {
             FRAME_MSG fmp = _amImgList.takeFirst();
             img.width = fmp.nWidth;
@@ -435,7 +435,7 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
             }
         }
         _aclvlList.append(r_);
-        if(r_.level != -2 && (SP_GRAINBUDS_SAVE_ALL_PIC || (SP_GRAINBUDS_SAVE_ERR_PIC_BY_TRIG && (r_.level != 0 && r_.level != -2))))
+        if(SP_GRAINBUDS_SAVE_ALL_PIC || (SP_GRAINBUDS_SAVE_ERR_PIC_BY_TRIG && (r_.level != 0 && r_.level != -2)))
         {
             FRAME_MSG fmp = _acImgList.takeFirst();
             img.width = fmp.nWidth;
@@ -483,7 +483,7 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
 
             int lvl_am = amRes.level;
             int lvl_ac = acRes.level;
-            if((amRes.level > -2 && (amRes.res.stat & 0x8 )) || amRes.level == -4)
+            if(amRes.level == -4)
             {
                 lvl_am = CAM_ERR_LVL;
             }
@@ -502,9 +502,9 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
             else if(lvl_ac == -1)//-1是不良品
                 lvl_ac = 3;
 
-//            lvl = std::max(lvl_am,lvl_ac);
+            lvl = std::max(lvl_am,lvl_ac);
 //
-            lvl = lvl_ac;
+//            lvl = lvl_ac;
 //
 //
             if(lvl == 0)
@@ -535,7 +535,7 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
             ///////
 
 
-            SP_LOG_INFO("stick lvl is:" + QString::number(lvl));
+            SP_LOG_INFO("stick lvl is:" + QString::number(lvl) + " from am..ac " + QString::number(lvl_am) + " : " + QString::number(lvl_ac));
             _totalResultCnt++;
             SP_LOG_INFO("stick cnt is:" + QString::number(_totalResultCnt));
             //发送结果SP_LOG_INFO

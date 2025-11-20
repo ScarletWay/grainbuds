@@ -130,7 +130,7 @@
            </widget>
           </item>
           <item row="0" column="3">
-           <widget class="QPushButton" name="bntReset">
+           <widget class="QPushButton" name="btnReset">
             <property name="font">
              <font>
               <pointsize>32</pointsize>
@@ -179,7 +179,7 @@
              </font>
             </property>
             <property name="text">
-             <string>当前产量(支)</string>
+             <string>当前产能(支)</string>
             </property>
             <property name="alignment">
              <set>Qt::AlignCenter</set>
@@ -194,7 +194,7 @@
              </font>
             </property>
             <property name="text">
-             <string>预估小时产量(支)</string>
+             <string>预估小时产能(支)</string>
             </property>
             <property name="alignment">
              <set>Qt::AlignCenter</set>

@@ -110,7 +110,7 @@ private slots:
     void syncClock(int, int);
     void getAlgoResult(const GrainBudsResult &);
 
-    void on_bntReset_clicked();
+    void on_btnReset_clicked();
 
     void on_rad_noImg_clicked();
 
