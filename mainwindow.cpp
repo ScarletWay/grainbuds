@@ -211,7 +211,7 @@ MainWindow::MainWindow(QWidget *parent) :
         on_rad_hw_clicked();
     //ui->rad_SingleFile->click();
     //ui->rad_notCallAlgo->click();
-    setWindowTitle("grainbuds_front");
+    setWindowTitle("grainbuds_" + SP_GRAINBUDS_CHAIN_NAME);
 }
 
 MainWindow::~MainWindow()
@@ -463,7 +463,7 @@ void MainWindow::SetTime()
     //    p= p % 60;
     //    duration += QString::number(p) + " secs ";
     //    time = time + "       " + duration;
-    ui->label->setText(time + "  " + _status);
+//    ui->label->setText(time + "  " + _status);
 }
 
 
@@ -757,9 +757,9 @@ void MainWindow::getAlgoResult( const GrainBudsResult & v_)
     if (!_showalgoResult)
         return;
     QStringList desc;
-    ui->txt_algoResult->append("algo result:----------");
-    ui->txt_algoResult->append(desc.join("\n"));
-    ui->txt_algoResult->verticalScrollBar()->setValue(ui->txt_algoResult->verticalScrollBar()->maximum());
+//    ui->txt_algoResult->append("algo result:----------");
+//    ui->txt_algoResult->append(desc.join("\n"));
+//    ui->txt_algoResult->verticalScrollBar()->setValue(ui->txt_algoResult->verticalScrollBar()->maximum());
 
 }
 
@@ -1646,7 +1646,7 @@ bool MainWindow::setExp(ALGO_TYPE t_,cv::Mat& mat)
 
 void MainWindow::updateStatic()
 {
-    ui->lblIncome->setText(QString::number(_totalcnt));
+    ui->lblIncome->setText(QString::number(int(_totalcnt*1.03+0.5)));
     ui->lblGood->setText(QString::number(_goodcnt));
     if(_totalcnt ==0)
     {
@@ -1654,7 +1654,7 @@ void MainWindow::updateStatic()
     }
     else
     {
-        ui->lblRate->setText(QString::number(_goodcnt * 100 / _totalcnt, 'g', 2));
+        ui->lblRate->setText(QString::number(_goodcnt * 100.0 / int(_totalcnt * 1.03 + 0.5), 'g', 3));
     }
 }
 
@@ -1678,20 +1678,20 @@ void MainWindow::handleSticklvl(int lvl)
 void MainWindow::updateOutput()
 {
     const QDateTime now = QDateTime::currentDateTime();
-    const QDateTime threshold = now.addSecs(-10 * 60);
+    const QDateTime threshold = now.addSecs(-5 * 60);
 
     while(historyData.count() > 0 && historyData[0].time < threshold)
     {
             historyData.pop_front();
     }
 
-    int goodCnt = 0;
+    int IntCnt = 0;
     for(const auto& item : historyData)
     {
-        if(item.isGood)
-            ++goodCnt;
+//        if(item.isGood)
+            ++IntCnt;
     }
 
-    ui->lblOutput->setText(QString::number(goodCnt));
-    ui->lblOutputHour->setText(QString::number(goodCnt * 6));
+//    ui->lblOutput->setText(QString::number(goodCnt));
+    ui->lblInputHour->setText(QString::number(int(IntCnt * 12 * 1.03+0.5)));
 }

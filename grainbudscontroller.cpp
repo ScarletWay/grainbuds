@@ -1409,7 +1409,7 @@ void GrainBudsController::uploadDashBoardMsg(QJsonArray & dataArray)
     data = QJsonDocument(obj).toJson();
     net_parameter netp(NET_ACTIONS::UPLOAD_HTTP_DATA, CALLER::PROC_CTL);
     netp.setValue(NET_PARAS::HTTP_DATA, data);
-    emit executeHttpUpload(netp);
+//    emit executeHttpUpload(netp);
 }
 
 void GrainBudsController::handleSetExpFinish(ALGO_TYPE type_,bool v_)

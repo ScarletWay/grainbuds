@@ -98,8 +98,8 @@ int main(int argc, char *argv[])
 #endif
 
     MainWindow w;
-    //w.show();
-    w.showMinimized();
+    w.show();
+//    w.showMinimized();
     std::set_terminate([](){std::cout << "terminated!" <<std::endl;std::abort();});
     a.exec();
 
