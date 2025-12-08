@@ -94,6 +94,7 @@ MainWindow::MainWindow(QWidget *parent) :
     logTimer(new QTimer),
     outputTimer(new QTimer)
 {
+    setWindowFlags(Qt::FramelessWindowHint);
     ui->setupUi(this);
     connect(this,&MainWindow::newImage,this,&MainWindow::slotShowImage);
     connect(this,&MainWindow::camOffLine,this,&MainWindow::handleCameraOffline);

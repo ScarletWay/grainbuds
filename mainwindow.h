@@ -138,6 +138,16 @@ private slots:
 
     void updateOutput();
 
+protected:
+    void mousePressEvent(QMouseEvent *e) override {
+        if (e->button() == Qt::LeftButton)
+            m_dragPos = e->globalPos() - frameGeometry().topLeft();
+    }
+    void mouseMoveEvent(QMouseEvent *e) override {
+        if (e->buttons() & Qt::LeftButton)
+            move(e->globalPos() - m_dragPos);
+    }
+
 private :
     void SysInfo();
     void initCamera();
@@ -172,6 +182,7 @@ private slots:
 
 private:
     Ui::MainWindow *ui;
+    QPoint m_dragPos;
     GrainBudsController * controller = nullptr;
     QThread * tcontroller = nullptr;
     ImageLabel * imglbl;
