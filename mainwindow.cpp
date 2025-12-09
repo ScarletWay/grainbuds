@@ -96,6 +96,18 @@ MainWindow::MainWindow(QWidget *parent) :
 {
     setWindowFlags(Qt::FramelessWindowHint);
     ui->setupUi(this);
+    resize(1920, 540);
+    if(SP_GRAINBUDS_CHAIN_NAME == "LF")
+    {
+        move(0, 0);
+        ui->lblpos->setText("左边");
+    }
+    else
+    {
+        move(0, 540);
+        ui->lblpos->setText("右边");
+    }
+
     connect(this,&MainWindow::newImage,this,&MainWindow::slotShowImage);
     connect(this,&MainWindow::camOffLine,this,&MainWindow::handleCameraOffline);
 
@@ -147,9 +159,9 @@ MainWindow::MainWindow(QWidget *parent) :
         this->setStyleSheet(QString(themeFile.readAll()));
     }
 
-    imglbl = new ImageLabel();
+//    imglbl = new ImageLabel();
 //    ui->imageLayout->removeWidget(ui->imglbl);
-    ui->grid_img->addWidget(imglbl,0,0);
+//    ui->grid_img->addWidget(imglbl,0,0);
 //    ui->imglbl->deleteLater();
 
     startupTime = QDateTime::currentDateTime();
@@ -565,8 +577,8 @@ void MainWindow::GetImage(unsigned int * ptr_am, unsigned int* ptr_ac, unsigned 
         {
             QImage img(reinterpret_cast<unsigned char *>(argbData), Img_width, Img_height, QImage::Format_ARGB32);
             //            QImage img(reinterpret_cast<unsigned char *>(argbData), Img_width, Img_height, QImage::Format_ARGB32);
-            imglbl->setScaledContents(true);
-            imglbl->setPixmap(QPixmap::fromImage(img));
+            ui->imglbl->setScaledContents(true);
+            ui->imglbl->setPixmap(QPixmap::fromImage(img));
             SP_LOG_INFO("show img.");
         }
     }
@@ -1196,8 +1208,8 @@ void MainWindow::slotShowImage(GX_FRAME_CALLBACK_PARAM &pf)
             default:
                 break;
             }
-            QImage objImgScaled = image.scaled(imglbl->width(),imglbl->height(),Qt::IgnoreAspectRatio, Qt::FastTransformation);
-            imglbl->setPixmap(QPixmap::fromImage(objImgScaled));
+            QImage objImgScaled = image.scaled(ui->imglbl->width(),ui->imglbl->height(),Qt::IgnoreAspectRatio, Qt::FastTransformation);
+            ui->imglbl->setPixmap(QPixmap::fromImage(objImgScaled));
             SP_LOG_INFO("show img end");
         }
     }

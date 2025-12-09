@@ -41,7 +41,7 @@
      <height>1080</height>
     </size>
    </property>
-   <layout class="QHBoxLayout" name="horizontalLayout_3" stretch="7,3,2">
+   <layout class="QHBoxLayout" name="horizontalLayout_3" stretch="8,3,2">
     <item>
      <layout class="QVBoxLayout" name="verticalLayout_ccdSeting" stretch="9">
       <property name="spacing">
@@ -49,7 +49,7 @@
       </property>
       <item>
        <layout class="QGridLayout" name="grid_img">
-        <item row="0" column="0">
+        <item row="1" column="0">
          <widget class="QLabel" name="imglbl">
           <property name="minimumSize">
            <size>
@@ -63,8 +63,30 @@
             <height>400</height>
            </size>
           </property>
+          <property name="frameShape">
+           <enum>QFrame::NoFrame</enum>
+          </property>
           <property name="text">
            <string/>
+          </property>
+         </widget>
+        </item>
+        <item row="0" column="0">
+         <widget class="QLabel" name="lblpos">
+          <property name="font">
+           <font>
+            <pointsize>40</pointsize>
+            <bold>true</bold>
+           </font>
+          </property>
+          <property name="frameShape">
+           <enum>QFrame::NoFrame</enum>
+          </property>
+          <property name="text">
+           <string>TextLabel</string>
+          </property>
+          <property name="alignment">
+           <set>Qt::AlignCenter</set>
           </property>
          </widget>
         </item>
