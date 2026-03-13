@@ -334,6 +334,15 @@ void algoAdapter::resetStatCnt()
 {
 }
 
+bool ensureDirExists(const QString& path)
+{
+    QDir dir;
+    if (dir.exists(path))
+        return true;
+
+    return dir.mkpath(path);
+}
+
 void algoAdapter::callAlgo(FRAME_MSG & pframe)
 {
     cv::Mat mat;// = new Mat;
@@ -353,8 +362,11 @@ void algoAdapter::callAlgo(FRAME_MSG & pframe)
             tmp.copyTo(mat);
         }
 
-#if 0
+#if 1
         QString fileName = "/run/user/1000/" + SP_GRAINBUDS_CHAIN_NAME;
+        if (!ensureDirExists(fileName)) {
+            qDebug() << "创建目录失败";
+        }
         switch (pframe.type) {
         case AM:
             fileName = fileName + "/am" + _initTime + ".tif";
@@ -362,6 +374,7 @@ void algoAdapter::callAlgo(FRAME_MSG & pframe)
             break;
         case AC:
             fileName = fileName + "/ac" + _initTime + ".tif";
+            cv::imwrite(fileName.toStdString(),mat);
             break;
         default:
             break;
