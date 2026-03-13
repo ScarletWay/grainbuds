@@ -223,21 +223,6 @@ void GrainBudsController::init()
     _trigCalcTimer->setInterval(50);
     connect(_trigCalcTimer,&QTimer::timeout,this,&GrainBudsController::handleTrigCntCalc);
     connect(this,&GrainBudsController::lostImage,this,&GrainBudsController::handleNewImage);
-
-    if(SP_GRAINBUDS_CHAIN_NAME == "LF")
-    {
-        _netTcpClient = new net_module(NET_ADAPTER_TYPE::TCP_CLIENT, QThread::Priority::IdlePriority);
-        connect(_netTcpClient, &net_module::result, this, &GrainBudsController::handleReadElec);
-        connect(this,&GrainBudsController::readElec,_netTcpClient,&net_module::execute);
-        connect(_netTcpClient,&net_module::connectState,this,&GrainBudsController::elecConnectState);
-        net_parameter netTcp(NET_ACTIONS::RECONNECT_TCP, CALLER::PROC_CTL);
-        emit readElec(netTcp);
-        //read elec meter
-        _lastElecMeter[0] = SP_GRAINBUDS_UPLOAD_ELEC;
-        _lastElecMeter[1] = SP_GRAINBUDS_DEV_ELEC;
-        _readElecMeterTimer = new QTimer;
-        connect(_readElecMeterTimer,&QTimer::timeout,this,&GrainBudsController::getElecMeterData);
-    }
 }
 
 void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
