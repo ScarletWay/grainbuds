@@ -142,7 +142,6 @@ signals:
     void getDevVerFromDB(QString);
     void lostImage(GX_FRAME_CALLBACK_PARAM &);
     void newFrame(GX_FRAME_CALLBACK_PARAM &);
-    void readElec(const net_parameter &);
     void stickLevel(int);
 
 public slots:
@@ -182,9 +181,6 @@ private slots:
     void handleCameraOffline(int);
     void triggerOnce();
     void handleTestAlgoTimer();
-    void getElecMeterData();
-    void handleReadElec(const net_result & r_);
-    void elecConnectState(bool);
 
 private:
     void reset();
@@ -294,12 +290,7 @@ private:
     int _contResMate = 0;
     bool _setExpMode = false;
     QList<float>    _amBriList;
-    QTimer * _readElecMeterTimer = nullptr;
-    int _lastElecIndex = -1;
-    int _elecIndex = 0;
     bool _isPlcOnline = false;
-    int _readAutmElecFailCnt = 0;
-    int _lastElecMeter[2];
     QDateTime _lastReadBowTime;  
     QDateTime _lastModbusResponseTime;
 

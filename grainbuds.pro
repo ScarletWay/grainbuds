@@ -39,7 +39,6 @@ SOURCES += main.cpp\
     net_adapter/net_module.cpp \
     net_adapter/net_parameter.cpp \
     net_adapter/net_result.cpp \
-    net_adapter/net_tcpclient.cpp \
     net_adapter/net_tcpserver.cpp \
     algoadapter.cpp \
     grainbudsalgoresults.cpp \
@@ -74,7 +73,6 @@ HEADERS  += mainwindow.h \
     net_adapter/net_module.h \
     net_adapter/net_parameter.h \
     net_adapter/net_result.h \
-    net_adapter/net_tcpclient.h \
     net_adapter/net_tcpserver.h \
     grainbudsclientmsgcode.h \
     ithreadable.h \

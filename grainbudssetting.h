@@ -186,15 +186,6 @@ public:
     int briCalcCnt();
 #define SP_GRAINBUDS_BRI_CALC_CNT (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.briCalcCnt())
 
-    int uploadElec(); void setUploadElec(int);
-#define SP_GRAINBUDS_UPLOAD_ELEC (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.uploadElec())
-    int devElec(); void setDevElec(int);
-#define SP_GRAINBUDS_DEV_ELEC (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.devElec())
-    QString elecMeterServer();
-#define SP_GRAINBUDS_ELEC_METER_SERVER (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.elecMeterServer())
-    int elecMeterPort();
-#define SP_GRAINBUDS_ELEC_METER_PORT (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.elecMeterPort())
-
     int briXpoint();
 #define SP_GRAINBUDS_BRI_X_POINT (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.briXpoint())
 

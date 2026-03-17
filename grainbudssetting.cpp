@@ -455,38 +455,6 @@ int GrainBudsSetting::briCalcCnt()
     return _settings->value("briCalcCnt",50).toInt();
 }
 
-QString GrainBudsSetting::elecMeterServer()
-{
-    return _settings->value("elecMeterServer","").toString();
-}
-
-int GrainBudsSetting::elecMeterPort()
-{
-    return _settings->value("elecMeterPort",0).toInt();
-}
-
-int GrainBudsSetting::uploadElec()
-{
-    return _settings->value("uploadElec",0).toInt();
-}
-
-void GrainBudsSetting::setUploadElec(int v_)
-{
-    _settings->setValue("uploadElec", v_);
-    _settings->sync();
-}
-
-int GrainBudsSetting::devElec()
-{
-    return _settings->value("devElec",0).toInt();
-}
-
-void GrainBudsSetting::setDevElec(int v_)
-{
-    _settings->setValue("devElec", v_);
-    _settings->sync();
-}
-
 int GrainBudsSetting::briXpoint()
 {
     return _settings->value("briXpoint",0).toInt();
