@@ -111,14 +111,6 @@ private slots:
     void SetTime();
     void on_pushButton_clicked();
 
-    void on_rad_noImg_clicked();
-    void on_rad_TrigImg_clicked();
-    void on_rad_algoImg_clicked();
-    void on_rad_allAlgoImg_clicked();
-
-    void on_rad_showNolog_clicked();
-    void on_rad_showalgoLog_clicked();
-
     void on_btn_reboot_clicked();
 
     void uploadDone(QNetworkReply *);
@@ -184,8 +176,7 @@ private:
 
     QStringList ver;
     int _bufferedCount = 0;
-    SHOWIMG_ENUM _showImg = SHOWIMG_ENUM::SHOWIMGBYTRIG;
-    bool _showalgoResult = false;
+
 
     static int _frontTrigCnt;
     static int _backTrigCnt;

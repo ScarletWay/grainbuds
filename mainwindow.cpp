@@ -246,38 +246,10 @@ void MainWindow::handleNewMessage(CameraSource src, GRAINBUDS_MSGCODE code, cons
 
 void MainWindow::initUI()
 {
-    // Apply shared show-image setting to both controllers
+    // Always show images
     for(int i = 0; i < 2; ++i)
     {
-        switch (_showImg) {
-        case SHOWIMG_ENUM::SHOWNOIMG:
-            _panels[i].controller->setShowImg(false);
-            break;
-        case SHOWIMG_ENUM::SHOWIMGBYTRIG:
-        case SHOWIMG_ENUM::SHOWIMGBYALGO:
-        case SHOWIMG_ENUM::SHOWALLIMGBYALGO:
-            _panels[i].controller->setShowImg(true);
-            break;
-        default:
-            break;
-        }
-    }
-
-    switch (_showImg) {
-    case SHOWIMG_ENUM::SHOWNOIMG:
-        ui->rad_noImg->setChecked(true);
-        break;
-    case SHOWIMG_ENUM::SHOWIMGBYTRIG:
-        ui->rad_TrigImg->setChecked(true);
-        break;
-    case SHOWIMG_ENUM::SHOWIMGBYALGO:
-        ui->rad_algoImg->setChecked(true);
-        break;
-    case SHOWIMG_ENUM::SHOWALLIMGBYALGO:
-        ui->rad_allAlgoImg->setChecked(true);
-        break;
-    default:
-        break;
+        _panels[i].controller->setShowImg(true);
     }
 
     ui->lbl_ver->setText(ver.join("\n"));
@@ -406,8 +378,6 @@ void MainWindow::handleGetAlgoResult(CameraSource src, const GrainBudsResult & v
 {
     Q_UNUSED(src);
     Q_UNUSED(v_);
-    if (!_showalgoResult)
-        return;
 }
 
 void MainWindow::generateStatus(CameraPanel & panel)
@@ -418,56 +388,6 @@ void MainWindow::generateStatus(CameraPanel & panel)
         panel.status = panel.status + ";" + _ftpStatus;
 }
 
-
-void MainWindow::on_rad_noImg_clicked()
-{
-    _showImg = SHOWIMG_ENUM::SHOWNOIMG;
-    for(int i = 0; i < 2; ++i)
-    {
-        _panels[i].txt_spMsg->append(TEXT_LOG("switch to show no img"));
-        _panels[i].controller->setShowImg(false);
-    }
-}
-
-void MainWindow::on_rad_TrigImg_clicked()
-{
-    _showImg = SHOWIMG_ENUM::SHOWIMGBYTRIG;
-    for(int i = 0; i < 2; ++i)
-    {
-        _panels[i].txt_spMsg->append(TEXT_LOG("switch to show img by trig"));
-        _panels[i].controller->setShowImg(true);
-    }
-}
-
-void MainWindow::on_rad_algoImg_clicked()
-{
-    _showImg = SHOWIMG_ENUM::SHOWIMGBYALGO;
-    for(int i = 0; i < 2; ++i)
-    {
-        _panels[i].txt_spMsg->append(TEXT_LOG("switch to show img by algo"));
-        _panels[i].controller->setShowImg(true);
-    }
-}
-
-void MainWindow::on_rad_allAlgoImg_clicked()
-{
-    _showImg = SHOWIMG_ENUM::SHOWALLIMGBYALGO;
-    for(int i = 0; i < 2; ++i)
-    {
-        _panels[i].txt_spMsg->append(TEXT_LOG("show all img by algo"));
-        _panels[i].controller->setShowImg(true);
-    }
-}
-
-void MainWindow::on_rad_showNolog_clicked()
-{
-    _showalgoResult = false;
-}
-
-void MainWindow::on_rad_showalgoLog_clicked()
-{
-    _showalgoResult = true;
-}
 
 void MainWindow::on_btn_reboot_clicked()
 {
@@ -483,44 +403,41 @@ void MainWindow::handleShowImage(CameraSource src, GX_FRAME_CALLBACK_PARAM &pf)
 {
     CameraPanel & panel = panelFor(src);
 
-    if(_showImg == SHOWIMG_ENUM::SHOWIMGBYTRIG)
+    SP_LOG_INFO("show img start");
+    QImage image;
+    cv::Mat mat;
+    cv::Mat tmp(pf.nHeight, pf.nWidth, CV_8UC1, (void*)pf.pImgBuf);
+    if (pf.nPixelFormat == GX_PIXEL_FORMAT_BAYER_GB8)
     {
-        SP_LOG_INFO("show img start");
-        QImage image;
-        cv::Mat mat;
-        cv::Mat tmp(pf.nHeight, pf.nWidth, CV_8UC1, (void*)pf.pImgBuf);
-        if (pf.nPixelFormat == GX_PIXEL_FORMAT_BAYER_GB8)
-        {
-            cv::cvtColor(tmp, mat, cv::COLOR_BayerGB2RGB);
-        }
-        else if (pf.nPixelFormat == GX_PIXEL_FORMAT_BAYER_RG8)
-        {
-            cv::cvtColor(tmp, mat, cv::COLOR_BayerRG2RGB);
-        }
-        else
-        {
-            tmp.copyTo(mat);
-        }
-
-        switch(mat.type())
-        {
-        case CV_8UC1:
-            image = QImage((const unsigned char*)mat.data, mat.cols, mat.rows, mat.step, QImage::Format_Grayscale8);
-            break;
-        case CV_8UC3:
-            image = QImage((const unsigned char*)mat.data, mat.cols, mat.rows, mat.step, QImage::Format_RGB888);
-            image = image.rgbSwapped();
-            break;
-        case CV_8UC4:
-            image = QImage((const unsigned char*)mat.data, mat.cols, mat.rows, mat.step, QImage::Format_ARGB32);
-            break;
-        default:
-            break;
-        }
-        QImage objImgScaled = image.scaled(panel.imglbl->width(), panel.imglbl->height(), Qt::IgnoreAspectRatio, Qt::FastTransformation);
-        panel.imglbl->setPixmap(QPixmap::fromImage(objImgScaled));
-        SP_LOG_INFO("show img end");
+        cv::cvtColor(tmp, mat, cv::COLOR_BayerGB2RGB);
     }
+    else if (pf.nPixelFormat == GX_PIXEL_FORMAT_BAYER_RG8)
+    {
+        cv::cvtColor(tmp, mat, cv::COLOR_BayerRG2RGB);
+    }
+    else
+    {
+        tmp.copyTo(mat);
+    }
+
+    switch(mat.type())
+    {
+    case CV_8UC1:
+        image = QImage((const unsigned char*)mat.data, mat.cols, mat.rows, mat.step, QImage::Format_Grayscale8);
+        break;
+    case CV_8UC3:
+        image = QImage((const unsigned char*)mat.data, mat.cols, mat.rows, mat.step, QImage::Format_RGB888);
+        image = image.rgbSwapped();
+        break;
+    case CV_8UC4:
+        image = QImage((const unsigned char*)mat.data, mat.cols, mat.rows, mat.step, QImage::Format_ARGB32);
+        break;
+    default:
+        break;
+    }
+    QImage objImgScaled = image.scaled(panel.imglbl->width(), panel.imglbl->height(), Qt::IgnoreAspectRatio, Qt::FastTransformation);
+    panel.imglbl->setPixmap(QPixmap::fromImage(objImgScaled));
+    SP_LOG_INFO("show img end");
 }
 
 bool MainWindow::isDirExist(QString fullPath)

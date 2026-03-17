@@ -98,11 +98,6 @@ void GrainBudsSetting::setFtp_passwd(QString v_)
     emit settingChanged(GRAINBUDS_SETTING_GENERAL, "ftp_passwd", v_);
 }
 
-bool GrainBudsSetting::isShowImg()
-{
-    return _settings->value("isShowImg",false).toBool();
-}
-
 QString GrainBudsSetting::plcIp()
 {
     return _settings->value("plcIp",false).toString();
@@ -163,12 +158,6 @@ int GrainBudsSetting::bowOffsetCnt()
     return _settings->value("bowOffsetCnt", 8).toInt();
 }
 
-
-void GrainBudsSetting::setIsShowImg(bool v_)
-{
-    _settings->setValue("isShowImg", v_);
-    emit settingChanged(GRAINBUDS_SETTING_GENERAL, "isShowImg", v_);
-}
 
 int GrainBudsSetting::c1expo()
 {

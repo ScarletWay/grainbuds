@@ -41,10 +41,6 @@ public:
     QString ftp_passwd(); void setFtp_passwd(QString v_);
 #define SP_GRAINBUDS_FTP_PASSWD (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.ftp_passwd())
 
-    // [r/w] set show img or not
-    bool isShowImg(); void setIsShowImg(bool v_);
-#define SP_GRAINBUDS_ISSHOWIMG (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.isShowImg())
-
     // [r/w] plc ip
     QString plcIp();void setPlc_ip(QString v_);
 #define SP_GRAINBUDS_PLC_IP (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.plcIp())
