@@ -92,6 +92,7 @@ typedef struct _ImageInfo
     int32_t nPixelFormat = GX_PIXEL_FORMAT_UNDEFINED;
     QDateTime time;
     QString lineName;
+    QString chainName;
     QStringList featNameList;
     void deleteImageData()
     {

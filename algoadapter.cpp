@@ -5,10 +5,11 @@ using namespace Speedpro::Venus::GrainBuds;
 #define pat_dir QApplication::applicationDirPath() + "/"
 //#define pat_dir "/mnt/pat_dir/grainbuds/%1/%2/"
 
-algoAdapter::algoAdapter(ALGO_TYPE type_)
+algoAdapter::algoAdapter(ALGO_TYPE type_, CameraSource camSource)
 {
     qRegisterMetaType<GrainBudsResult>("GrainBudsResult");
     _algoType = type_;
+    _cameraSource = camSource;
 }
 
 void algoAdapter::init()
@@ -363,7 +364,7 @@ void algoAdapter::callAlgo(FRAME_MSG & pframe)
         }
 
 #if 1
-        QString fileName = "/run/user/1000/" + SP_GRAINBUDS_CHAIN_NAME;
+        QString fileName = "/run/user/1000/" + cameraSourceLabel(_cameraSource);
         if (!ensureDirExists(fileName)) {
             qDebug() << "创建目录失败";
         }

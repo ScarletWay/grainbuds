@@ -78,13 +78,13 @@ void net_parameter::setValue(NET_PARAS i_, PLC_TYPE v_)
 
 void net_parameter::getValue(NET_PARAS i_, QByteArray & m_) const
 {
-    if (i_ == NET_PARAS::VER_MSG || i_ == NET_PARAS::STATUS_MSG || i_ == NET_PARAS::ALARM_MSG || i_ == NET_PARAS::HTTP_DATA || i_ == NET_PARAS::EXP_MODE_STAT || i_== NET_PARAS::TCP_DATA)
+    if (i_ == NET_PARAS::VER_MSG || i_ == NET_PARAS::STATUS_MSG || i_ == NET_PARAS::ALARM_MSG || i_ == NET_PARAS::EXP_MODE_STAT || i_== NET_PARAS::TCP_DATA)
         m_ = _arryRes;
 }
 
 void net_parameter::setValue(NET_PARAS i_, QByteArray v_)
 {
-    if (i_ == NET_PARAS::VER_MSG || i_ == NET_PARAS::STATUS_MSG || i_ == NET_PARAS::ALARM_MSG || i_ ==NET_PARAS::HTTP_DATA || i_ == NET_PARAS::EXP_MODE_STAT || i_== NET_PARAS::TCP_DATA)
+    if (i_ == NET_PARAS::VER_MSG || i_ == NET_PARAS::STATUS_MSG || i_ == NET_PARAS::ALARM_MSG || i_ == NET_PARAS::EXP_MODE_STAT || i_== NET_PARAS::TCP_DATA)
         _arryRes = v_;
 }
 

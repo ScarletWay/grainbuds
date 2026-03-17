@@ -34,7 +34,6 @@ void GlobalSetting::initializeCache()
 {
     isDebugLogEnabled(false);
     logStoreDuration(false);
-    dbConfig(false);
 }
 
 // Gneral [group]
@@ -43,5 +42,3 @@ void GlobalSetting::setIsDebugLogEnabled(bool v_) { _cache.isDebugLogEnabled = v
 
 int GlobalSetting::logStoreDuration(bool c_) { if (!c_) _cache.logStoreDuration = _settings->value(generalGroup(COMMONSETTING_LOG_STORE_DURATION), 10).toInt(); return _cache.logStoreDuration; }
 void GlobalSetting::setLogStoreDuration(int v_) { _cache.logStoreDuration = v_; setGeneralGroupValue(COMMONSETTING_LOG_STORE_DURATION, v_); }
-
-QString GlobalSetting::dbConfig(bool c_) { if (!c_) _cache.dbConfig = _settings->value(generalGroup(COMMONSETTING_DB_CONFIG), "").toString(); return _cache.dbConfig; }

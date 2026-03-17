@@ -12,6 +12,7 @@
 #include <QMainWindow>
 #include <QtCore>
 #include <QDateTime>
+#include <QTextEdit>
 #include "grainbudscontroller.h"
 #include "Common.h"
 
@@ -52,6 +53,44 @@ struct StickResult
     QDateTime time = QDateTime::currentDateTime();
 };
 
+// Per-camera UI references and state
+struct CameraPanel
+{
+    CameraSource source;
+    GrainBudsController * controller = nullptr;
+    QThread * tcontroller = nullptr;
+
+    // UI widget pointers (set in initUI from ui->)
+    QLabel * imglbl = nullptr;
+    QLabel * lblpos = nullptr;
+    QLabel * lblIncome = nullptr;
+    QLabel * lblGood = nullptr;
+    QLabel * lblRate = nullptr;
+    QLabel * lblInputHour = nullptr;
+    QTextEdit * txt_spMsg = nullptr;
+    QPushButton * btnReset = nullptr;
+
+    // Per-camera state
+    unsigned int * argbData = nullptr;
+    int totalcnt = 0;
+    int goodcnt = 0;
+    QList<StickResult> historyData;
+    bool isMeetFrontFLD = false;
+    bool isMeetBackFLD = false;
+    int redunCnt = 0;
+    int redunCntFPGA = 0;
+    int signalCnt = -1;
+    bool secondTimeCallalgo = false;
+    bool isAlgoSkiped = false;
+    bool isAlgoFinish = true;
+    bool algoImgCap = false;
+    bool fpgaImgCap = false;
+    QMap<QString, unsigned int*> mapImgs;
+    int multiFileIndexNo = 1;
+    QList<unsigned int*> savedList;
+    QString status;
+};
+
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
@@ -66,75 +105,24 @@ signals:
     void algoInit();
     void NewSerialportData(QByteArray);
     void saveImgFinished(QList<unsigned int*>);
-    void setExpFinish(ALGO_TYPE,bool);
 
 private slots:
     void updateLogPath();
     void SetTime();
-    void handleNewMessage(GRAINBUDS_MSGCODE, const QString &);
-    void trigger_once();
     void on_pushButton_clicked();
-    // only for CCD_adapter
-    void interruptedHandler(unsigned int * ptr_am, unsigned int* ptr_ac, unsigned int* ptr_bc);
-
-    void on_rad_local_clicked();
-
-    void on_rad_ftp_clicked();
-
-    void on_rad_hw_clicked();
-
-    void on_rad_software_clicked();
-
-    void on_rad_once_clicked();
-
-    void on_rad_noFile_clicked();
-
-    void on_rad_SingleFile_clicked();
-
-    void on_rad_multiFile_clicked();
-
-    void on_rad_notCallAlgo_clicked();
-
-    void on_rad_callAlgo_clicked();
-
-    void on_btn_ftpReset_clicked();
-
-    void on_btn_algoOK_clicked();
-
-    void on_btn_algoReset_clicked();
-
-    void uploadDone(QNetworkReply *);
-
-    void uploadProgress(qint64 bsent, qint64 btotal);
-
-    void syncClock(int, int);
-    void getAlgoResult(const GrainBudsResult &);
-
-    void on_btnReset_clicked();
 
     void on_rad_noImg_clicked();
-
     void on_rad_TrigImg_clicked();
-
     void on_rad_algoImg_clicked();
-
-    void on_rad_SingleByAlgo_clicked();
-
     void on_rad_allAlgoImg_clicked();
 
-    void on_btn_guide_clicked();
-
     void on_rad_showNolog_clicked();
-
     void on_rad_showalgoLog_clicked();
 
     void on_btn_reboot_clicked();
 
-    void handleSaveImg(bool);
-
-    void handleSetExp(ALGO_TYPE);
-
-    void handleSticklvl(int);
+    void uploadDone(QNetworkReply *);
+    void uploadProgress(qint64 bsent, qint64 btotal);
 
     void updateOutput();
 
@@ -148,139 +136,62 @@ protected:
             move(e->globalPos() - m_dragPos);
     }
 
-private :
-    void SysInfo();
-    void initCamera();
-    void initAlgo();
+private:
     void initUI();
-    void GetImage(unsigned int * ptr_am, unsigned int* ptr_ac, unsigned int* ptr_bc);
-    void getFPGAResult();
+    void initController(CameraPanel & panel, CameraSource camSource);
     void terminate();
-    void TestJson();
     bool isConnectedToNetwork();
-    void saveSingle(QString,QByteArray);
-    void generateStatus();
-
+    void generateStatus(CameraPanel & panel);
     bool isDirExist(QString);
-    GX_STATUS CloseDevice(int);
-    GX_STATUS openDevice(int );
-    void slotSaveImageFile(QString);
-    GX_STATUS setTrigger(GX_DEV_HANDLE m_hDevice, GX_FEATURE_ID emFeatureID);
-    static void GX_STDC OnFrameCallbackFun(GX_FRAME_CALLBACK_PARAM* pFrame);
-    static void GX_STDC OnDeviceOfflineCallbackFun(void* pUserParam);
-    GX_STATUS resetCamera();
-    GX_STATUS setCameraIp();
-    void getLocalIp();
-    bool setExp(ALGO_TYPE,cv::Mat &);
-    void updateStatic();
+    void updateStatic(CameraPanel & panel);
 
-private slots:
-    void slotShowImage(GX_FRAME_CALLBACK_PARAM& pFrame);
-    void handleTestAlgo();
-    void handleCameraOffline(int);
-    void findCamera();
+    // Per-camera signal handlers
+    void handleNewMessage(CameraSource src, GRAINBUDS_MSGCODE code, const QString & msg);
+    void handleSticklvl(CameraSource src, int lvl);
+    void handleSyncClock(CameraSource src, int redun_, int fpga);
+    void handleGetAlgoResult(CameraSource src, const GrainBudsResult & v_);
+    void handleShowImage(CameraSource src, GX_FRAME_CALLBACK_PARAM & pFrame);
+    void handleInterrupted(CameraSource src, unsigned int * ptr_am, unsigned int* ptr_ac, unsigned int* ptr_bc);
+
+    CameraPanel & panelFor(CameraSource src);
 
 private:
     Ui::MainWindow *ui;
     QPoint m_dragPos;
-    GrainBudsController * controller = nullptr;
-    QThread * tcontroller = nullptr;
-    ImageLabel * imglbl;
-    QTimer *softTrigTimer;
-    QTimer *streamTrigTimer;
+
+    CameraPanel _panels[2];  // [0]=LEFT, [1]=RIGHT
+
     QTimer *logTimer;
     QTimer *outputTimer;
-    int rgbgain[4] {33,26,26,38};
     QDateTime startupTime;
-    unsigned int * argbData = nullptr;
 
-    QMap<QString, unsigned int*> _mapImgs;
-    int _multiFileIndexNo = 1;
-
-    int _curTotal = 0;
-    algoAdapter * algo = nullptr;
-    QThread * talgo = nullptr;
-    QThread * tserialport = nullptr;
-
-    QString cap_time;
-
-    // new version variables
+    // Shared settings (affect both cameras)
     bool _isSaveLocal = false;
-    bool _secondTimeCallalgo = false;
-    bool _isTimerTrigger = false;
     char _file_Format = FILE_FORMAT::FILE_FORMAT_BMP;
     int _darkCorner;
-    int _expoTime = 30;  // default value
+    int _expoTime = 30;
     int _levelTran;
     QString _gain;
-    QString _status;
     QString _ftpStatus;
     SAVE_FILE_OPTION _saveOption = SAVE_FILE_OPTION::NO_FILE;
-    bool _callAlg= true;
+    bool _callAlg = true;
     QSettings * _algoIni = nullptr;
     QSettings * _appIni = nullptr;
     QUrl _url;
 
-    char *picData8bit=nullptr;   // raw 8bit
+    char *picData8bit = nullptr;
     QNetworkAccessManager * _nam = nullptr;
 
-    QString  strver = "v1.1.2018.09041779";
     QStringList ver;
+    int _bufferedCount = 0;
+    SHOWIMG_ENUM _showImg = SHOWIMG_ENUM::SHOWIMGBYTRIG;
+    bool _showalgoResult = false;
 
-    int       redunCnt = 0;
-    int       redunCntFPGA = 0;
-    int       signalCnt = -1;
-    bool      _isAlgoSkiped = false;
-    bool      _isAlgoFinish = true;
-    bool      _algoImgCap = false;
-    bool      _fpgaImgCap = false;
-    int       _bufferedCount = 0;
-    CAMERA_HEAD     chead = CAMERA_HEAD_1;
-    SHOWIMG_ENUM    _showImg = SHOWIMG_ENUM::SHOWIMGBYTRIG;
-    QByteArray     _syncTrig;
-    int            _trigCnt = 0;
-    bool       _showalgoResult = false;
-    QList<unsigned int*> _savedList;
-
-private:
-    static MainWindow* _mypoint;
-    GX_STATUS _camStats[2];
-    GX_DEV_HANDLE _hDevice[2];
-    GX_OPEN_PARAM _stOpenParam[2];
-    uint32_t _nDeviceNum = 0;
-    QString _camerName[2] = {"FA","FB"};
-    int _needCamCnt = 1;
-    int _usedCamCnt = 0;
-    QImage m_objImageForSave;
-    bool _algoInitSuccess = false;
-    QTimer * _callAlgoTimer;
-    int _sendTrigCnt = 0;
-
-    bool _isMeetFrontFLD = false;
-    bool _isMeetBackFLD = false;
     static int _frontTrigCnt;
     static int _backTrigCnt;
     static int _faInpFrmCnt;
     static int _fbInpFrmCnt;
     QString _logPath;
-    QString _localIp;
-    QMap<QString,QString> _macIpMap;
-    QVector<QString> _macArry;
-    QTimer * _findCamTimer = nullptr;
-    ALGO_TYPE _adjustType = ALGO_TYPE::DEFAULT;
-    bool _setMode = false;
-    bool _camReady = false;
-    double _curExp = -1;
-    double _curGain = -1;
-    bool _firstAdjust;
-    int _totalcnt = 0;
-    int _goodcnt = 0;
-    QList<StickResult> historyData;
-
-signals:
-    void camOffLine(int);
-    void newImage(GX_FRAME_CALLBACK_PARAM &);
-    void camInit(bool);
 };
 
 #endif // MAINWINDOW_H

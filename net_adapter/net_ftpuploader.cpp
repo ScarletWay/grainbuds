@@ -204,7 +204,7 @@ void net_FtpUploader::execute(const net_parameter & p_)
         if(_saveBySmb)
         {
             QString folderName = img.time.toString("yyyyMMdd");
-            QString uploadPath = QString(SMB_UPLOAD_PATH).arg(img.lineName).arg(SP_GRAINBUDS_CHAIN_NAME).arg(folderName).arg(QString(fn_type_map[img.type]));
+            QString uploadPath = QString(SMB_UPLOAD_PATH).arg(img.lineName).arg(img.chainName).arg(folderName).arg(QString(fn_type_map[img.type]));
             //            QString fileName;
             //            fileName = uploadPath + img.time.toString("hh_mm_ss.zzz") + "-" + QString(fn_type_map[img.type]) + ".tif";
             //            if(isDirExist(uploadPath))

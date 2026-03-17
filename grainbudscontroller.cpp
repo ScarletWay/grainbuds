@@ -7,19 +7,33 @@
 **
 **************************************************************************/
 #include "grainbudscontroller.h"
+#include "Common.h"
 #include <math.h>
+#include <opencv2/opencv.hpp>
+#include <opencv2/imgproc/imgproc.hpp>
+#include <unistd.h>
 using namespace Speedpro::Venus::GrainBuds;
 
-#define MAXDBQUERYINTERVAL 20
+GrainBudsController* GrainBudsController::_mypoint = nullptr;
+int GrainBudsController::_frontTrigCnt = 0;
+int GrainBudsController::_faInpFrmCnt = 0;
+
+#ifdef _TEST
+#define STARTIP 83
+#else
+#define STARTIP 50
+#endif
+#define IPSTR "%0.%1.%2.%3"
+
 #define FRAME_CNT_EVERY_CYCLE 2
 #define MAX_INP_FRAME_CNT 2
 #define MAX_CONT_TRIG_ERR_CNT 2
 #define MIN_FEEDING_INTVL 100
-#define CAM_ERR_LVL 5
-#define ALGO_PAT_DIR QString("/mnt/pat_dir/grainbuds/%0/%1/").arg(SP_GRAINBUDS_LINE_ID).arg(SP_GRAINBUDS_CHAIN_NAME)
+#define CAM_ERR_LVL (-1)
+#define ALGO_PAT_DIR(cname) QString("/mnt/pat_dir/grainbuds/%0/%1/").arg(SP_GRAINBUDS_LINE_ID).arg(cname)
 //int ZWCnt = 0;
 
-GrainBudsController::GrainBudsController(QObject *parent) : QObject(parent)
+GrainBudsController::GrainBudsController(CameraSource camSource, QObject *parent) : QObject(parent), _cameraSource(camSource)
 {
     qRegisterMetaType<GRAINBUDS_MSGCODE>("GRAINBUDS_MSGCODE");
     qRegisterMetaType<GRAINBUDS_ERRTYPE>("GRAINBUDS_ERRTYPE");
@@ -51,7 +65,7 @@ void GrainBudsController::reset()
         //复位时重新初始化算法
         int ret = 0;
         QString fn;
-        QStringList l = spDirOperation::getEntryList(ALGO_PAT_DIR,QDir::Dirs | QDir::NoDotAndDotDot,QStringList("*"),QDir::Time);
+        QStringList l = spDirOperation::getEntryList(ALGO_PAT_DIR(cameraLabel()),QDir::Dirs | QDir::NoDotAndDotDot,QStringList("*"),QDir::Time);
         if(!l.isEmpty())
         {
             QString cmd;
@@ -63,7 +77,7 @@ void GrainBudsController::reset()
             }
             if(ret == 0)
             {
-                QString cmd = QString("cp -r \"%0%1\" ./").arg(ALGO_PAT_DIR).arg(fn);
+                QString cmd = QString("cp -r \"%0%1\" ./").arg(ALGO_PAT_DIR(cameraLabel())).arg(fn);
                 ret = system(cmd.toStdString().c_str());
                 SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setAlgoType(fn);
                 SP_LOG_INFO("get latest algo pram from nas success");
@@ -76,7 +90,7 @@ void GrainBudsController::reset()
         emit algoInit();
     }
 
-    _dbQueryInterval = MAXDBQUERYINTERVAL;
+
     _waitTrigSync = true;
     _stickNo = 0;//SP_GRAINBUDS_CAM_OFFSET_CNT + SP_GRAINBUDS_BOW_OFFSET_CNT;
     _isLastResult = false;
@@ -104,10 +118,7 @@ void GrainBudsController::reset()
     _isMeetFLD = false;
 
     //重置设备id,sn和型号
-    _devId= SP_GRAINBUDS_DEV_ID;
     _lineId = SP_GRAINBUDS_LINE_ID;
-    _devSn = SP_GRAINBUDS_DEV_SN;
-    _specs = SP_GRAINBUDS_ALGOTYPE;
 
     _contDefCnt = 0;
     //复位棒子个数，清空算法队列和弓弯队列,并给
@@ -138,6 +149,8 @@ void GrainBudsController::resetQueue()
 
 void GrainBudsController::init()
 {
+    _mypoint = this;
+
     _isLastResult = false;
     _lastResult = 0;
     _lasQueryTrigCnt = -1;
@@ -153,20 +166,9 @@ void GrainBudsController::init()
     }
 
     resetQueue();
-    //init database
-    //    _db = new DBAdapter();
-    //    _tdb = new QThread();
-    //    _db->moveToThread(_tdb);
-    //    connect(_tdb, &QThread::started, _db, &DBAdapter::init);
-    //    connect(this, &GrainBudsController::writeIpToDB, _db, &DBAdapter::writeIp);
-    //    connect(this, &GrainBudsController::updateCurVerToDB, _db, &DBAdapter::updateCurVer);
-    //    connect(this, &GrainBudsController::needUpdatePlc, _db, &DBAdapter::needUpdatePlc);
-    //    connect(this,&GrainBudsController::getDevVerFromDB,_db,&DBAdapter::handleGetVer);
-    //    connect(_db,&DBAdapter::sendDevVer,this,&GrainBudsController::devVerReady);
-    //    _tdb->start();
 
     talgo_ac = new QThread();
-    algo_ac = new algoAdapter(ALGO_TYPE::AC);
+    algo_ac = new algoAdapter(ALGO_TYPE::AC, _cameraSource);
     connect(talgo_ac, &QThread::started, algo_ac, &algoAdapter::init);
     connect(this, &GrainBudsController::callac, algo_ac, &algoAdapter::callAlgo);
     connect(algo_ac, &algoAdapter::resultReady, this, &GrainBudsController::getAlgoResult);
@@ -177,7 +179,7 @@ void GrainBudsController::init()
     talgo_ac->start(QThread::NormalPriority);
 
     talgo_am = new QThread();
-    algo_am = new algoAdapter(ALGO_TYPE::AM);
+    algo_am = new algoAdapter(ALGO_TYPE::AM, _cameraSource);
     connect(talgo_am, &QThread::started, algo_am, &algoAdapter::init);
     connect(this, &GrainBudsController::callam, algo_am, &algoAdapter::callAlgo);
     connect(algo_am, &algoAdapter::resultReady, this, &GrainBudsController::getAlgoResult);
@@ -201,9 +203,6 @@ void GrainBudsController::init()
     connect(_netFtp, &net_module::result, this, &GrainBudsController::handleSaveImg);
     connect(this,&GrainBudsController::executeFtpUpload,_netFtp,&net_module::execute);
 
-    _netHttp = new net_module(NET_ADAPTER_TYPE::HTTP, QThread::Priority::IdlePriority);
-    connect(this,&GrainBudsController::executeHttpUpload,_netHttp,&net_module::execute);
-
     //read plc status
     _getCmdTimer = new QTimer;
     _getCmdTimer->setInterval(150);
@@ -223,97 +222,34 @@ void GrainBudsController::init()
     _trigCalcTimer->setInterval(50);
     connect(_trigCalcTimer,&QTimer::timeout,this,&GrainBudsController::handleTrigCntCalc);
     connect(this,&GrainBudsController::lostImage,this,&GrainBudsController::handleNewImage);
+
+    // Connect camera frame signal to image handler
+    connect(this, &GrainBudsController::newFrame, this, &GrainBudsController::handleNewImage);
+
+    // Soft trigger timer
+    _softTrigTimer = new QTimer;
+    _softTrigTimer->setInterval(200);
+    connect(_softTrigTimer, &QTimer::timeout, this, &GrainBudsController::triggerOnce);
+
+    // Auto test algo timer
+    _callAlgoTimer = new QTimer;
+    _callAlgoTimer->setInterval(150);
+    connect(_callAlgoTimer, &QTimer::timeout, this, &GrainBudsController::handleTestAlgoTimer);
+
+    // Init camera
+    initCamera();
 }
 
 void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
 {
     _algoAlarm = APP_ALARM_TYPE::NO_ALARM;
-    //    if(r_.type == ALGO_TYPE::AM)
-    //    {
-    //        if(r_.level > -1)
-    //        {
-    //            _amBriList.append(r_.res.mark[0]);
-    //            //如果亮度个数大于计算的个数，先将第一个亮度值移除，再添加最新的亮度值，计算平均亮度
-    //            if(_amBriList.count() > SP_GRAINBUDS_BRI_CALC_CNT)
-    //            {
-    //                _amBriList.removeFirst();
-    //                float avgBri = calcAvgBri(ALGO_TYPE::AM);
-    //                //                SP_LOG_INFO("avgBri is:" + QString::number(avgBri));
-    //                if(avgBri > SP_GRAINBUDS_AM_LIGHT_MAX_BRI || avgBri < SP_GRAINBUDS_AM_LIGHT_MIN_BRI)
-    //                {
-    //                    SP_LOG_INFO("alarm avgBri:" + QString::number(avgBri));
-    //                    _algoAlarm = APP_ALARM_TYPE::LIGHT_ERR;
-    //                    if(_camAlarm == NO_ALARM)
-    //                    {
-    //                        QByteArray data;
-    //                        data.append(_algoAlarm);
-    //                        net_parameter netp(NET_ACTIONS::FRONT_ALARM, CALLER::PROC_CTL);
-    //                        netp.setValue(NET_PARAS::ALARM_MSG,data);
-    //                    }
-    //                    _amBriList.clear();
-    //                }
-    //            }
-    //        }
-    //        else
-    //        {
-
-    //        }
-
-    //        //判断是否有剩料
-    //        if(r_.res.stat & 0x8)
-    //        {
-    //            SP_LOG_INFO("res mate");
-    //            _contResMate++;
-    //            _algoAlarm = APP_ALARM_TYPE::RES_MATE;
-    //            if(_camAlarm == NO_ALARM && _contResMate >= 3)
-    //            {
-    //                QByteArray data;
-    //                data.append(_algoAlarm);
-    //                net_parameter netp(NET_ACTIONS::FRONT_ALARM, CALLER::PROC_CTL);
-    //                netp.setValue(NET_PARAS::ALARM_MSG,data);
-    //                emit executeModbusDate(netp);
-    //                _contResMate = 0;
-    //            }
-    //        }
-    //        else
-    //        {
-    //            if(r_.level != -2)
-    //                _contResMate = 0;
-    //        }
-    //    }
-    //    else
-    //    {
-    //        if(r_.level > -1)
-    //        {
-    //            SP_LOG_INFO("ac bri is:" + QString::number(r_.res.mark[0]));
-    //        }
-    //    }
-
-    //    //判断光源是否有光源未开启
-    //    if(/*r_.res.stat & 0x10*/r_.level == -4)
-    //    {
-    //        if(r_.type == AM)
-    //            _algoAlarm = APP_ALARM_TYPE::AM_LIGHT_OFF;
-    //        else
-    //            _algoAlarm = AC_LIGHT_OFF;
-    //        if(_camAlarm == NO_ALARM)
-    //        {
-    //            QByteArray data;
-    //            data.append(_algoAlarm);
-    //            net_parameter netp(NET_ACTIONS::FRONT_ALARM, CALLER::PROC_CTL);
-    //            netp.setValue(NET_PARAS::ALARM_MSG,data);
-    //            emit executeModbusDate(netp);
-    //        }
-    //    }
-    //    else
-    //    {
-    //        //        _algoAlarm = NO_ALARM;
-    //    }
+    
     ImageInfo img;
     if(SP_GRAINBUDS_SAVE_ALL_PIC)
         img.lineName = "a" + SP_GRAINBUDS_LINE_ID;
     else
         img.lineName = SP_GRAINBUDS_LINE_ID;
+    img.chainName = cameraLabel();
     QString picName = QString::number(_totalResultCnt + 1) + "-" + fn_type_map[r_.type] + "-" + r_.time.toString("hh_mm_ss.zzz") + ".tif";
     img.type = r_.type;
     img.time = r_.time;
@@ -353,11 +289,11 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
         }
         else
         {
-            if(r_.level != -2)
+            if(r_.level != 0)
                 _contResMate = 0;
         }
-        //等级大于-1(识别出完整的棒)时，计算棒子的亮度
-        if(r_.level > -1)
+        //等级大于0(识别出完整的棒)时，计算棒子的亮度
+        if(r_.level > 0)
         {
             _amBriList.append(r_.res.mark[0]);
             //如果亮度个数大于计算的个数，先将第一个亮度值移除，再添加最新的亮度值，计算平均亮度
@@ -384,7 +320,7 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
 
         _amlvlList.append(r_);
 
-        if(SP_GRAINBUDS_SAVE_ALL_PIC || (SP_GRAINBUDS_SAVE_ERR_PIC_BY_TRIG && (r_.level != 0 && r_.level != -2)))
+        if(SP_GRAINBUDS_SAVE_ALL_PIC || (SP_GRAINBUDS_SAVE_ERR_PIC_BY_TRIG && (r_.level > 0 && r_.level < 5)))
         {
             FRAME_MSG fmp = _amImgList.takeFirst();
             img.width = fmp.nWidth;
@@ -420,7 +356,7 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
             }
         }
         _aclvlList.append(r_);
-        if(SP_GRAINBUDS_SAVE_ALL_PIC || (SP_GRAINBUDS_SAVE_ERR_PIC_BY_TRIG && (r_.level != 0 && r_.level != -2)))
+        if(SP_GRAINBUDS_SAVE_ALL_PIC || (SP_GRAINBUDS_SAVE_ERR_PIC_BY_TRIG && (r_.level > 0 && r_.level < 5)))
         {
             FRAME_MSG fmp = _acImgList.takeFirst();
             img.width = fmp.nWidth;
@@ -460,65 +396,57 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
     else
     {
         //如果有两个相机结果都不为空，则将计算最终等级并添加到等级列表
+        // Algo result protocol:
+        // 6: good, head left    5: good, head right
+        // 4: second, head left  3: second, head right
+        // 2: bad, head left     1: bad, head right
+        // 0: no stick
         while(!_amlvlList.isEmpty() && !_aclvlList.isEmpty())
         {
-            int lvl = 3;
             GrainBudsResult amRes = _amlvlList.takeFirst();
             GrainBudsResult acRes = _aclvlList.takeFirst();
 
             int lvl_am = amRes.level;
             int lvl_ac = acRes.level;
-            if(amRes.level == -4)
-            {
+
+            // Handle error conditions (e.g., light off)
+            if(lvl_am < 0)
                 lvl_am = CAM_ERR_LVL;
-            }
-            if((acRes.level > -2 && (acRes.res.stat & 0x8)) || acRes.level == -4)
-            {
+            if(lvl_ac < 0 || (lvl_ac > 0 && (acRes.res.stat & 0x8)))
                 lvl_ac = CAM_ERR_LVL;
-            }
-            //            SP_LOG_INFO("lvl_am:"+QString::number(lvl_am)+",lvl_ac:"+QString::number(lvl_ac));
-            if(lvl_am < -2)//-4,-3都变为空料，不做处理，不做统计
-                lvl_am = -2;
-            else if(lvl_am == -1)//-1是不良品
-                lvl_am = 3;
 
-            if(lvl_ac < -2)//-4,-3都变为空料，不做处理，不做统计
-                lvl_ac = -2;
-            else if(lvl_ac == -1)//-1是不良品
-                lvl_ac = 3;
-
-            lvl = std::max(lvl_am,lvl_ac);
-//
-//            lvl = lvl_ac;
-//
-//
-            if(lvl == 0)
-                lvl = 0;
-            else if(lvl == -2)
-                lvl = 3;
-            else if(lvl == CAM_ERR_LVL)
+            int lvl;
+            if(lvl_am == CAM_ERR_LVL || lvl_ac == CAM_ERR_LVL)
             {
                 lvl = SP_GRAINBUDS_DEFAULT_ALGO_LVL;
             }
             else
             {
-                lvl = 2;
-                if(amRes.res.stat & 0x32)
+                // Extract quality rank: 0→0, {1,2}→1(bad), {3,4}→2(second), {5,6}→3(good)
+                int q_am = (lvl_am <= 0) ? 0 : (lvl_am - 1) / 2 + 1;
+                int q_ac = (lvl_ac <= 0) ? 0 : (lvl_ac - 1) / 2 + 1;
+
+                // Determine stick head direction from a non-zero result
+                bool headLeft = true;
+                if (lvl_am > 0) headLeft = (lvl_am % 2 == 0);
+                else if (lvl_ac > 0) headLeft = (lvl_ac % 2 == 0);
+
+                if(q_am == 0 && q_ac == 0)
                 {
-                    lvl = 1;
+                    lvl = 0; // no stick
+                }
+                else
+                {
+                    // Take worse quality (lower rank); if one is 0 (no stick), use the other
+                    int q;
+                    if (q_am == 0) q = q_ac;
+                    else if (q_ac == 0) q = q_am;
+                    else q = std::min(q_am, q_ac);
+
+                    // Encode back: rank + direction → protocol level
+                    lvl = q * 2 - (headLeft ? 0 : 1);
                 }
             }
-
-
-            ///////
-//            int tmp = ((ZWCnt+5) % 20)/5;
-//            lvl = tmp;
-//            if(lvl == 2 || lvl ==3){
-//                lvl = 5-lvl;
-//            }
-//            ZWCnt ++;
-            ///////
-
 
             SP_LOG_INFO("stick lvl is:" + QString::number(lvl) + " from am..ac " + QString::number(lvl_am) + " : " + QString::number(lvl_ac));
             _totalResultCnt++;
@@ -532,7 +460,7 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
 
             emit stickLevel(lvl);
 
-            if(lvl == 0)
+            if(lvl >= 5) // good stick
             {
                 _contDefCnt = 0;
                 if(_algoAlarm == QUALITY_UNUSUAL)
@@ -540,7 +468,7 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
                     _algoAlarm = NO_ALARM;
                 }
             }
-            else if(lvl > 0 && lvl < 3)
+            else if(lvl >= 1 && lvl <= 4) // defective stick (bad or second level)
             {
                 _contDefCnt++;
             }
@@ -558,53 +486,6 @@ void GrainBudsController::getAlgoResult(const GrainBudsResult & r_)
                 }
             }
 
-            //上传数据到influxdb
-            QJsonArray dataArray;
-            QJsonObject dataObj;
-
-            dataObj.insert("pname", "LVL-0-0");
-            dataObj.insert("pvalue", amRes.level);
-            dataArray.append(dataObj);
-            if(amRes.level > -1)//上传am等级
-            {
-                //上传ＡＭ亮度
-                dataObj.insert("pname", "AM-GVAL");
-                dataObj.insert("pvalue", amRes.res.mark[0]);
-                dataArray.append(dataObj);
-                if(amRes.level > 0)//上传不良品的等级
-                {
-                    //上传算法参数
-                    for(int i = 0; i < _bldFeatNameList.count(); i++)
-                    {
-                        dataObj.insert("pname", "AM-lvl-" + _bldFeatNameList[i]);
-                        dataObj.insert("pvalue", amRes.res.grd[i]);
-                        dataArray.append(dataObj);
-                    }
-                }
-            }
-
-            dataObj.insert("pname", "LVL-1-0");
-            dataObj.insert("pvalue", acRes.level);
-            dataArray.append(dataObj);
-            if(acRes.level > -1)//上传ac等级和亮度
-            {
-                //上传ＡC亮度
-                dataObj.insert("pname", "AC-GVAL");
-                dataObj.insert("pvalue", acRes.res.mark[0]);
-                dataArray.append(dataObj);
-                if(acRes.level > 0)//上传不良品的等级
-                {
-                    //上传算法参数
-                    for(int i = 0; i < _fldFeatNameList.count(); i++)
-                    {
-                        dataObj.insert("pname", "AC-lvl-" + _fldFeatNameList[i]);
-                        dataObj.insert("pvalue", acRes.res.grd[i]);
-                        dataArray.append(dataObj);
-                    }
-                }
-            }
-
-            uploadDashBoardMsg(dataArray);
 
         }
     }
@@ -633,6 +514,9 @@ void GrainBudsController::InitReady(ALGO_TYPE type_,QStringList featList)
     if(_algoInitStat == 0x03)
     {
         _algoResetFinish = true;
+        _algoInitSuccess = true;
+        if(SP_VENUS_GRAINBUDS_SETTING_INSTANCE.isAutoTrig())
+            _callAlgoTimer->start();
         emit newMessage(GRAINBUDS_MSGCODE::ALGO_INIT_SUCCESS,"success");
     }
 }
@@ -707,8 +591,41 @@ void GrainBudsController::socketDisconnect()
 
 void GrainBudsController::handleNewImage(GX_FRAME_CALLBACK_PARAM& pframe)
 {
-    if(_setExpMode)//设置曝光模式下，直接返回，不调用算法
+    if(_setExpMode)
+    {
+        //设置曝光模式下，处理曝光调整
+        cv::Mat tmp(pframe.nHeight, pframe.nWidth, CV_8UC1, (void*)pframe.pImgBuf);
+        cv::Mat mat;
+        if (pframe.nPixelFormat == GX_PIXEL_FORMAT_BAYER_GB8)
+            cv::cvtColor(tmp, mat, cv::COLOR_BayerGB2RGB);
+        else if (pframe.nPixelFormat == GX_PIXEL_FORMAT_BAYER_RG8)
+            cv::cvtColor(tmp, mat, cv::COLOR_BayerRG2RGB);
+        else
+            tmp.copyTo(mat);
+
+        if(_adjustType == ALGO_TYPE::AM)
+        {
+            setExpCamera(AM, mat);
+        }
+        else
+        {
+            float bri = calcLightInternal(mat);
+            SP_LOG_INFO("adjust ac light is:" + QString::number(bri));
+            if(bri < 240)
+            {
+                handleSetExpFinish(AC, true);
+                SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setFrontCoef(SP_GRAINBUDS_STAND_AC_BRI / bri);
+            }
+            else
+            {
+                handleSetExpFinish(AC, false);
+                SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setBackCoef(SP_GRAINBUDS_BACK_COEF * bri / SP_GRAINBUDS_STAND_AC_BRI);
+            }
+            setTriggerHW();
+            SP_LOG_INFO("曝光设置完成");
+        }
         return;
+    }
     //copy image
     int picSize = pframe.nWidth * pframe.nHeight;
     void * p = new char[ picSize];
@@ -943,27 +860,6 @@ void GrainBudsController::handleNetwork(const net_result & r_)
         thinCnt = tCnt - _thinCnt;
         _thinCnt = tCnt;
 
-        QJsonArray dataArray;
-        QJsonObject dataObj;
-        if(grabCnt > 0 && grabCnt < 10)
-        {
-            dataObj.insert("pname", "feedCnt");
-            dataObj.insert("pvalue", feedCnt);
-            dataArray.append(dataObj);
-
-            dataObj.insert("pname", "grabCnt");
-            dataObj.insert("pvalue", grabCnt);
-            dataArray.append(dataObj);
-
-            dataObj.insert("pname", "bowCnt");
-            dataObj.insert("pvalue", bowCnt);
-            dataArray.append(dataObj);
-
-            dataObj.insert("pname", "thinCnt");
-            dataObj.insert("pvalue", thinCnt);
-            dataArray.append(dataObj);
-            uploadDashBoardMsg(dataArray);
-        }
 
     }
     else if(r_.hasContent(NET_RESULTS::NET_RES_READ_BOW_MSG))
@@ -1021,62 +917,12 @@ void GrainBudsController::handleNetwork(const net_result & r_)
                 {
                     lvl = _algoResList.takeFirst() + _bowResList.takeFirst();
                     SP_LOG_INFO(QString("upload stickno is:%0,lvl is:%1").arg(_stickNo).arg(QString::number(lvl)));
-                    QJsonArray dataArray;
-                    QJsonObject dataObj;
-                    int cno = -1;
-                    if(SP_GRAINBUDS_CHAIN_NAME == "LF")
-                    {
-                        cno = 1;
-                    }
-                    else if(SP_GRAINBUDS_CHAIN_NAME == "LB")
-                    {
-                        cno = 2;
-                    }
-                    else if(SP_GRAINBUDS_CHAIN_NAME == "RF")
-                    {
-                        cno = 3;
-                    }
-                    if(SP_GRAINBUDS_CHAIN_NAME == "RB")
-                    {
-                        cno = 4;
-                    }
-                    dataObj.insert("pname", "chainNo");
-                    dataObj.insert("pvalue", cno);
-                    dataArray.append(dataObj);
-                    dataObj.insert("pname", "LEVEL");
-                    dataObj.insert("pvalue", lvl);
-                    dataArray.append(dataObj);
-                    dataObj.insert("pname", "stkNo");
-                    dataObj.insert("pvalue", _stickNo);
-                    dataArray.append(dataObj);
-                    uploadDashBoardMsg(dataArray);
                 }
             }
             //清空弓弯寄存器
             net_parameter netp(NET_ACTIONS::CLEAR_BOW_MSG, CALLER::PROC_CTL);
             emit executeModbusDate(netp);
 
-            //有弓弯结果说明链条在生产
-            QDateTime curTime = QDateTime::currentDateTime();
-            qint64 intvTime = _lastReadBowTime.msecsTo(curTime);
-            if(intvTime > 120000)
-            {
-                QJsonArray dataArray;
-                QJsonObject dataObj;
-                dataObj.insert("pname", "stopTime");
-                dataObj.insert("pvalue", intvTime);
-                dataArray.append(dataObj);
-                uploadDashBoardMsg(dataArray);
-            }
-            else
-            {
-                QJsonArray dataArray;
-                QJsonObject dataObj;
-                dataObj.insert("pname", "runTime");
-                dataObj.insert("pvalue", intvTime);
-                dataArray.append(dataObj);
-                uploadDashBoardMsg(dataArray);
-            }
             _lastReadBowTime = QDateTime::currentDateTime();
         }
     }
@@ -1128,7 +974,8 @@ void GrainBudsController::handleNetwork(const net_result & r_)
     }
     else if(r_.hasContent(NET_RESULTS::NET_RES_OPEN_AC_LIGHT))
     {
-        emit setExp(AC);
+        _adjustType = ALGO_TYPE::AC;
+        singleTrigger();
     }
     else
     {
@@ -1381,22 +1228,6 @@ void GrainBudsController::handleTrigCntCalc()
         _contATrigErr = 0;
 }
 
-void GrainBudsController::uploadDashBoardMsg(QJsonArray & dataArray)
-{
-    //upload msg to grafana
-    QJsonObject obj;
-    QByteArray data;
-    obj.insert("deviceId",_devId);
-    obj.insert("lineId",_lineId);
-    obj.insert("deviceSn",_devSn);
-    obj.insert("specs",_specs);
-    obj.insert("data",QJsonValue(dataArray));
-    data = QJsonDocument(obj).toJson();
-    net_parameter netp(NET_ACTIONS::UPLOAD_HTTP_DATA, CALLER::PROC_CTL);
-    netp.setValue(NET_PARAS::HTTP_DATA, data);
-//    emit executeHttpUpload(netp);
-}
-
 void GrainBudsController::handleSetExpFinish(ALGO_TYPE type_,bool v_)
 {
     if(type_ == ALGO_TYPE::AM)
@@ -1482,8 +1313,6 @@ void GrainBudsController::getElecMeterData()
             _readAutmElecFailCnt++;
             if(_readAutmElecFailCnt == 5)
             {
-                QJsonArray dataArray;
-                QJsonObject dataObj;
                 int errNo = 0;
                 QString errName;
                 switch (_elecIndex) {
@@ -1508,10 +1337,6 @@ void GrainBudsController::getElecMeterData()
                 }
                 else
                     SP_LOG_INFO("发生报警: " + errName);
-                dataObj.insert("pname", "Err");
-                dataObj.insert("pvalue", QString::number(errNo));
-                dataArray.append(dataObj);
-                uploadDashBoardMsg(dataArray);
                 _readElecMeterTimer->setInterval(1800000);
             }
         }
@@ -1557,8 +1382,6 @@ void GrainBudsController::getElecMeterData()
 void GrainBudsController::handleReadElec(const net_result & r_)
 {
     bool dataErr = false;;
-    QJsonArray dataArray;
-    QJsonObject dataObj;
     QByteArray data;
     if(r_.hasContent(NET_RESULTS::NET_RES_TCP_DATA))
     {
@@ -1590,10 +1413,6 @@ void GrainBudsController::handleReadElec(const net_result & r_)
             int rval = value - _lastElecMeter[0];
             if(rval > 10000 || rval < 0)
                 rval = 0;
-            dataObj.insert("pname", "uploadElec");
-            dataObj.insert("pvalue", QString::number(rval));
-            dataArray.append(dataObj);
-            uploadDashBoardMsg(dataArray);
             SP_LOG_INFO("upload elec value is:" + QString::number(value) + ",real value is:" + QString::number(rval));
             SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setUploadElec(value);
         }
@@ -1605,10 +1424,6 @@ void GrainBudsController::handleReadElec(const net_result & r_)
             int rval = value - _lastElecMeter[1];
             if(rval > 10000 || rval < 0)
                 rval = 0;
-            dataObj.insert("pname", "devElec");
-            dataObj.insert("pvalue", QString::number(rval));
-            dataArray.append(dataObj);
-            uploadDashBoardMsg(dataArray);
             SP_LOG_INFO("dev elec value is:" + QString::number(value) + ",real value is:" + QString::number(rval));
             SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setDevElec(value);
         }
@@ -1671,8 +1486,669 @@ void GrainBudsController::startAdjustMode()
     netp1.setValue(NET_PARAS::EXP_MODE_STAT,data);
     emit executeModbusDate(netp1);
     //调整曝光
-    emit setExp(AM);
+    _adjustType = ALGO_TYPE::AM;
+    _firstAdjust = true;
+    singleTrigger();
 }
 
+// --- Camera functions (moved from MainWindow) ---
 
+void GX_STDC GrainBudsController::OnDeviceOfflineCallbackFun(void* pUserParam)
+{
+    SP_LOG_ERROR("front camera offline");
+    GrainBudsController* self = static_cast<GrainBudsController*>(pUserParam);
+    if(self)
+        emit self->handleCameraOffline(0);
+    return;
+}
 
+void GX_STDC GrainBudsController::OnFrameCallbackFun(GX_FRAME_CALLBACK_PARAM* pFrame)
+{
+    _frontTrigCnt++;
+    SP_LOG_INFO("trig count is:" + QString::number(_frontTrigCnt));
+    GrainBudsController* self = static_cast<GrainBudsController*>(pFrame->pUserParam);
+    if(!self)
+        return;
+    if (pFrame->status == GX_FRAME_STATUS_SUCCESS)
+    {
+        emit self->newFrame(*pFrame);
+    }
+    else if (pFrame->status == GX_FRAME_STATUS_INCOMPLETE)
+    {
+        _faInpFrmCnt++;
+        emit self->newFrame(*pFrame);
+        SP_LOG_INFO("incomplete frame" + QString::number(_faInpFrmCnt));
+    }
+    return;
+}
+
+float GrainBudsController::calcLightInternal(cv::Mat img)
+{
+    cv::Rect region_of_interest(SP_GRAINBUDS_BRI_X_POINT, SP_GRAINBUDS_BRI_Y_POINT, 32, 32);
+    cv::Mat image = img(region_of_interest);
+    cv::Mat imgGray;
+    cv::cvtColor(image, imgGray, cv::COLOR_BGR2GRAY);
+    cv::Scalar grayScalar = cv::mean(imgGray);
+    float imgGrayLight = grayScalar.val[0];
+    return imgGrayLight;
+}
+
+void GrainBudsController::initCamera()
+{
+#ifdef _TEST
+    _usedCamCnt = 1;
+#endif
+    SP_LOG_INFO("init camera");
+    getLocalIp();
+    if(SP_VENUS_GRAINBUDS_SETTING_INSTANCE.isAutoTrig())
+    {
+        return;
+    }
+    for(int i = 0; i < _needCamCnt; i++)
+    {
+        _camStats[i] = -1;
+        _hDevice[i] = nullptr;
+    }
+
+    static bool gxLibInitialized = false;
+    if(!gxLibInitialized)
+    {
+        GX_STATUS status = GXInitLib();
+        if (status != GX_STATUS_SUCCESS)
+        {
+            SP_LOG_ERROR("相机库初始化失败");
+            return;
+        }
+        else
+        {
+            SP_LOG_INFO("相机库初始化成功");
+            gxLibInitialized = true;
+        }
+    }
+
+    _findCamTimer = new QTimer;
+    _findCamTimer->setInterval(1000);
+    connect(_findCamTimer, &QTimer::timeout, this, &GrainBudsController::findCamera);
+    _findCamTimer->start();
+}
+
+GX_STATUS GrainBudsController::openDevice(int no_)
+{
+    SP_LOG_INFO("open device " + QString::number(no_));
+    QString indexStr = QString::number(_cameraSource + 1);
+    GX_STATUS stat = GX_STATUS_SUCCESS;
+    bool bImplementPacketSize = false;
+    _stOpenParam[no_].accessMode = GX_ACCESS_EXCLUSIVE;
+    _stOpenParam[no_].openMode = GX_OPEN_INDEX;
+    _stOpenParam[no_].pszContent = (char*)indexStr.toStdString().c_str();
+    stat = GXOpenDevice(&_stOpenParam[no_], &_hDevice[no_]);
+    _camStats[no_] = stat;
+    if (stat == GX_STATUS_SUCCESS)
+    {
+        GX_EVENT_CALLBACK_HANDLE hCB;
+        if(no_ == 0)
+            GXRegisterDeviceOfflineCallback(_hDevice[no_], this, OnDeviceOfflineCallbackFun, &hCB);
+
+        stat = GXIsImplemented(_hDevice[no_], GX_INT_GEV_PACKETSIZE,&bImplementPacketSize);
+        if (bImplementPacketSize)
+        {
+            int64_t packetSize = 8192;
+#ifdef _TEST
+            packetSize = 1492;
+#endif
+            stat = GXSetInt (_hDevice[no_], GX_INT_GEV_PACKETSIZE, packetSize);
+            if (stat != GX_STATUS_SUCCESS)
+            {
+                SP_LOG_ERROR("设置最优包长失败");
+                return stat;
+            }
+            int64_t nPacketDelay = 40000;
+#ifdef _TEST
+            nPacketDelay = 0;
+#endif
+            stat = GXSetInt(_hDevice[no_], GX_INT_GEV_PACKETDELAY, nPacketDelay);
+            if (stat != GX_STATUS_SUCCESS)
+            {
+                SP_LOG_ERROR("设置包间隔失败");
+                return stat;
+            }
+        }
+        stat = GXSetAcqusitionBufferNumber(_hDevice[no_],20);
+        if (stat != GX_STATUS_SUCCESS)
+        {
+            SP_LOG_ERROR("设置采集buffer失败");
+            return stat;
+        }
+
+        stat = GXSetEnum(_hDevice[no_], GX_ENUM_TRIGGER_MODE, GX_TRIGGER_MODE_ON);
+        if (stat != GX_STATUS_SUCCESS) {
+            SP_LOG_ERROR("设置是否触发失败");
+            return stat;
+        }
+
+        stat = GXSetEnum(_hDevice[no_], GX_ENUM_TRIGGER_SOURCE,GX_TRIGGER_SOURCE_LINE0);
+        if (stat != GX_STATUS_SUCCESS) {
+            SP_LOG_ERROR("设置硬件触发模式失败");
+            return stat;
+        }
+
+        int64_t nValue = 0;
+        stat = GXGetInt(_hDevice[no_], GX_INT_ESTIMATED_BANDWIDTH, &nValue);
+        if(stat == GX_STATUS_SUCCESS)
+            SP_LOG_INFO("预估带宽:" + QString::number(nValue));
+
+        stat = GXSetFloat(_hDevice[0], GX_FLOAT_EXPOSURE_TIME,SP_GRAINBUDS_AM_EXP);
+        if(stat != GX_STATUS_SUCCESS)
+        {
+            SP_LOG_WARN("设置曝光失败");
+        }
+
+        stat = GXSetFloat(_hDevice[0], GX_FLOAT_GAIN,SP_GRAINBUDS_AM_GAIN);
+        if(stat != GX_STATUS_SUCCESS)
+        {
+            SP_LOG_WARN("设置增益失败");
+        }
+
+        if(no_ == 0)
+            stat = GXRegisterCaptureCallback(_hDevice[no_], this, OnFrameCallbackFun);
+
+        stat = GXSendCommand(_hDevice[no_], GX_COMMAND_ACQUISITION_START);
+        if(stat != GX_STATUS_SUCCESS)
+        {
+            SP_LOG_INFO("camera " + QString::number(no_) + " 采集失败");
+            return stat;
+        }
+        else
+            SP_LOG_INFO("camera " + QString::number(no_) + " 采集成功");
+
+        SP_LOG_INFO("camera " + QString::number(no_) + " open success");
+    }
+    return stat;
+}
+
+GX_STATUS GrainBudsController::CloseDevice(int no_)
+{
+    SP_LOG_INFO("close device " + QString::number(no_));
+    GX_STATUS emStatus = GX_STATUS_SUCCESS;
+    if(_hDevice[no_] != nullptr)
+    {
+        emStatus = GXSendCommand(_hDevice[no_], GX_COMMAND_ACQUISITION_STOP);
+        if (emStatus != GX_STATUS_SUCCESS)
+        {
+            _camStats[no_] = emStatus;
+        }
+        emStatus = GXUnregisterCaptureCallback(_hDevice[no_]);
+        if (emStatus != GX_STATUS_SUCCESS)
+        {
+            _camStats[no_] = emStatus;
+        }
+
+        emStatus = GXCloseDevice(_hDevice[no_]);
+        if (emStatus != GX_STATUS_SUCCESS)
+        {
+            _camStats[no_] = emStatus;
+        }
+        _hDevice[no_] = nullptr;
+    }
+    return emStatus;
+}
+
+GX_STATUS GrainBudsController::setCameraIp()
+{
+    SP_LOG_INFO("set camera ip");
+    GX_STATUS status;
+    QStringList ipList;
+    _macIpMap.clear();
+    _usedCamCnt = 0;
+    if(!_localIp.isEmpty())
+    {
+        ipList = _localIp.split(".");
+    }
+    else
+    {
+        return GX_STATUS_ERROR;
+    }
+
+    for(int i = 1; i < _nDeviceNum + 1; i++)
+    {
+        GX_DEVICE_IP_INFO stIPInfo;
+        status = GXGetDeviceIPInfo(i, &stIPInfo);
+        if(status != GX_STATUS_SUCCESS)
+        {
+            SP_LOG_INFO("list ip info fail");
+            return status;
+        }
+        else
+        {
+            _macIpMap.insert(QString(stIPInfo.szMAC),QString(stIPInfo.szIP));
+        }
+    }
+
+    QString macAddr;
+    int startIndex = 0;
+    int endIndex = 0;
+    QString newIp;
+    QString gateWay;
+    GX_DEVICE_BASE_INFO *pBaseinfo = new GX_DEVICE_BASE_INFO[_nDeviceNum];
+    GX_DEVICE_BASE_INFO *ptr = pBaseinfo;
+    size_t nSize = _nDeviceNum * sizeof(GX_DEVICE_BASE_INFO);
+    status = GXGetAllDeviceBaseInfo(pBaseinfo, &nSize);
+    SP_LOG_INFO("get all dev info");
+    if(status != GX_STATUS_SUCCESS)
+    {
+        return status;
+    }
+    for(int i = 0; i < _nDeviceNum; i++)
+    {
+        macAddr = pBaseinfo->szDeviceID;
+        startIndex = macAddr.indexOf("(", 0);
+        endIndex = macAddr.indexOf(")", startIndex);
+        macAddr = macAddr.mid(startIndex + 1, endIndex - startIndex - 1);
+        if(i == _cameraSource)
+        {
+            _usedCamCnt++;
+            _macArry[0] = macAddr;
+            newIp = QString(IPSTR).arg(ipList[0]).arg(ipList[1]).arg(ipList[2]).arg(QString::number(STARTIP + SP_GRAINBUDS_SLAVE_ADDR));
+            SP_LOG_DEBUG("new ip:" + newIp);
+            if(_macIpMap[macAddr] != newIp)
+            {
+                gateWay = QString(IPSTR).arg(ipList[0]).arg(ipList[1]).arg(ipList[2]).arg("1");
+                status = GXGigEIpConfiguration(macAddr.toStdString().c_str(), GX_IP_CONFIGURE_STATIC_IP,newIp.toStdString().c_str(), "255.255.255.0",gateWay.toStdString().c_str(), pBaseinfo->szUserID);
+                if(status != GX_STATUS_SUCCESS)
+                {
+                    return status;
+                }
+            }
+        }
+        pBaseinfo++;
+    }
+    delete []ptr;
+    SP_LOG_INFO("set camera ip success");
+    return status;
+}
+
+void GrainBudsController::getLocalIp()
+{
+    QString ip;
+    QStringList ipList;
+    foreach (QNetworkInterface netInterface, QNetworkInterface::allInterfaces())
+    {
+        QList<QNetworkAddressEntry> entryList = netInterface.addressEntries();
+        foreach(QNetworkAddressEntry entry, entryList)
+        {
+            ip = entry.ip().toString();
+            QStringList l = ip.split(".");
+            if(l.length() != 4)
+            {
+                ip.clear();
+                continue;
+            }
+#ifdef _TEST
+            if(l[0] == "192" && l[1] =="168" && QString(l[2]).length() == 2)
+#else
+            if(QString(l[2]).length() == 3)
+#endif
+            {
+                ipList = l;
+                SP_LOG_INFO("controller get local ip is:" + ip);
+                _localIp = ip;
+                break;
+            }
+            else
+            {
+                ip.clear();
+            }
+        }
+    }
+}
+
+GX_STATUS GrainBudsController::resetCamera()
+{
+    SP_LOG_INFO("开始复位相机");
+    _macArry.clear();
+    _macArry<<""<<""<<""<<""<<""<<"";
+    GX_STATUS status = GXUpdateDeviceList(&_nDeviceNum, 1000);
+    if((status != GX_STATUS_SUCCESS)||(_nDeviceNum < _needCamCnt))
+    {
+        SP_LOG_ERROR("相机离线");
+        return GX_STATUS_ERROR;
+    }
+    else
+    {
+        SP_LOG_INFO("dev count:" + QString::number(_nDeviceNum));
+        status = setCameraIp();
+        if(status != GX_STATUS_SUCCESS)
+        {
+            SP_LOG_ERROR("相机IP设置失败");
+            return status;
+        }
+    }
+
+    SP_LOG_DEBUG("usedcamcnt is:" + QString::number(_usedCamCnt) + ",needcnt is:" + QString::number(_needCamCnt));
+    if(_usedCamCnt != _needCamCnt)
+        return GX_STATUS_ERROR;
+    for(int i = 0; i < _usedCamCnt; i++)
+    {
+        if(_hDevice[i] != nullptr)
+        {
+            status = CloseDevice(i);
+            if(status != GX_STATUS_SUCCESS)
+                SP_LOG_INFO("camera " + QString::number(i) + " 关闭失败");
+        }
+
+        status = openDevice(i);
+        if(status != GX_STATUS_SUCCESS)
+        {
+            status = GXGigEResetDevice(_macArry[i].toStdString().c_str(),GX_MANUFACTURER_SPECIFIC_RECONNECT);
+            if(status == GX_STATUS_SUCCESS)
+            {
+                SP_LOG_INFO("reset相机成功");
+                status = openDevice(i);
+                if(status != GX_STATUS_SUCCESS)
+                {
+                    SP_LOG_INFO("camera " + QString::number(i) + " 打开失败");
+                    return status;
+                }
+            }
+            else
+            {
+                SP_LOG_INFO("camera " + QString::number(i) + " 复位失败");
+                return status;
+            }
+        }
+    }
+    SP_LOG_INFO("相机复位成功");
+    return status;
+}
+
+void GrainBudsController::findCamera()
+{
+    SP_LOG_DEBUG("find camera");
+    GX_STATUS status = GXUpdateDeviceList(&_nDeviceNum, 1000);
+    if ((status != GX_STATUS_SUCCESS)||(_nDeviceNum < _needCamCnt))
+    {
+        return;
+    }
+    else
+    {
+        SP_LOG_INFO("dev count:" + QString::number(_nDeviceNum));
+        _findCamTimer->stop();
+        if(resetCamera() == GX_STATUS_SUCCESS)
+        {
+            handleCamInit(true);
+            _camReady = true;
+        }
+        else
+            _findCamTimer->start();
+    }
+}
+
+void GrainBudsController::handleCameraOffline(int)
+{
+    _camReady = false;
+    handleCamInit(false);
+    _findCamTimer->start();
+}
+
+void GrainBudsController::triggerOnce()
+{
+    GX_STATUS emStatus = GXSendCommand(_hDevice[0], GX_COMMAND_TRIGGER_SOFTWARE);
+    if(emStatus != GX_STATUS_SUCCESS)
+        SP_LOG_WARN("软触发失败!");
+    else
+        SP_LOG_INFO("软触发成功!");
+}
+
+void GrainBudsController::setTriggerHW()
+{
+    _softTrigTimer->stop();
+    GX_STATUS emStatus = GX_STATUS_SUCCESS;
+    for(int i = 0; i < _usedCamCnt; i++)
+    {
+        if(!_hDevice[i])
+            continue;
+        emStatus = GXSetEnum(_hDevice[i], GX_ENUM_TRIGGER_SOURCE, GX_TRIGGER_SOURCE_LINE0);
+        if (emStatus != GX_STATUS_SUCCESS)
+        {
+            SP_LOG_WARN("设置硬件触发失败");
+        }
+    }
+}
+
+void GrainBudsController::setTriggerSW()
+{
+    GX_STATUS emStatus = GX_STATUS_SUCCESS;
+    for(int i = 0; i < _usedCamCnt; i++)
+    {
+        emStatus = GXSetEnum(_hDevice[i], GX_ENUM_TRIGGER_SOURCE, GX_TRIGGER_SOURCE_SOFTWARE);
+        if (emStatus != GX_STATUS_SUCCESS)
+        {
+            SP_LOG_WARN("设置软触发失败!");
+            continue;
+        }
+    }
+    _softTrigTimer->start();
+}
+
+void GrainBudsController::singleTrigger()
+{
+    GX_STATUS emStatus = GX_STATUS_SUCCESS;
+    for(int i = 0; i < _usedCamCnt; i++)
+    {
+        if(_camReady)
+        {
+            emStatus = GXSetEnum(_hDevice[i], GX_ENUM_TRIGGER_SOURCE, GX_TRIGGER_SOURCE_SOFTWARE);
+            if (emStatus != GX_STATUS_SUCCESS)
+            {
+                SP_LOG_WARN("设置软触发失败!");
+                continue;
+            }
+            emStatus = GXSendCommand(_hDevice[i], GX_COMMAND_TRIGGER_SOFTWARE);
+        }
+        else
+        {
+            SP_LOG_WARN("camera not ready");
+        }
+    }
+}
+
+void GrainBudsController::handleTestAlgoTimer()
+{
+    GX_FRAME_CALLBACK_PARAM pfram = {};
+    if(!_algoInitSuccess || !SP_VENUS_GRAINBUDS_SETTING_INSTANCE.isAutoTrig())
+    {
+        return;
+    }
+    static int cnt = 0;
+    if(cnt == 60)
+    {
+        cnt = 0;
+        return;
+    }
+    else
+        cnt++;
+
+    if(_algoInitSuccess && cnt < 21)
+    {
+        _sendTrigCnt++;
+        SP_LOG_INFO("trig begin" + QString::number(_sendTrigCnt));
+        emit newFrame(pfram);
+        emit newFrame(pfram);
+        usleep(60000);
+        emit newFrame(pfram);
+    }
+}
+
+bool GrainBudsController::setExpCamera(ALGO_TYPE t_, cv::Mat& mat)
+{
+    bool finish = false;
+    GX_STATUS status = GX_STATUS_ERROR;
+    double exp = -1, gain = -1;
+    double _curExp = -1, _curGain = -1;
+
+    // Read current exposure/gain from settings as starting point
+    // (these are tracked locally during adjustment)
+    static double s_curExp = -1;
+    static double s_curGain = -1;
+    static bool s_firstAdjust = true;
+
+    if(_firstAdjust)
+    {
+        s_firstAdjust = true;
+        _firstAdjust = false;
+    }
+
+    if(s_firstAdjust)
+    {
+        status = GXGetFloat(_hDevice[0], GX_FLOAT_GAIN, &gain);
+        if(status != GX_STATUS_SUCCESS)
+        {
+            SP_LOG_WARN("获取增益失败");
+            singleTrigger();
+            return false;
+        }
+        else
+        {
+            if(gain > SP_GRAINBUDS_AM_MAX_GAIN)
+            {
+                gain = SP_GRAINBUDS_AM_MAX_GAIN;
+                status = GXSetFloat(_hDevice[0], GX_FLOAT_GAIN, gain);
+                if(status != GX_STATUS_SUCCESS)
+                    SP_LOG_WARN("设置增益失败");
+                else
+                    s_curGain = gain;
+                singleTrigger();
+                return false;
+            }
+            else if(gain < SP_GRAINBUDS_AM_MIN_GAIN)
+            {
+                gain = SP_GRAINBUDS_AM_MIN_GAIN;
+                status = GXSetFloat(_hDevice[0], GX_FLOAT_GAIN, gain);
+                if(status != GX_STATUS_SUCCESS)
+                    SP_LOG_WARN("设置增益失败");
+                else
+                    s_curGain = gain;
+                singleTrigger();
+                return false;
+            }
+            else
+            {
+                s_curGain = gain;
+            }
+        }
+        status = GXGetFloat(_hDevice[0], GX_FLOAT_EXPOSURE_TIME, &exp);
+        if(status != GX_STATUS_SUCCESS)
+        {
+            SP_LOG_WARN("获取曝光失败");
+            singleTrigger();
+            return false;
+        }
+        else
+        {
+            if(exp > SP_GRAINBUDS_AM_MAX_EXP)
+            {
+                exp = SP_GRAINBUDS_AM_MAX_EXP;
+                status = GXSetFloat(_hDevice[0], GX_FLOAT_EXPOSURE_TIME, exp);
+                if(status != GX_STATUS_SUCCESS)
+                    SP_LOG_WARN("设置曝光失败");
+                else
+                    s_curExp = exp;
+                singleTrigger();
+                return false;
+            }
+            else if(exp < SP_GRAINBUDS_AM_MIN_EXP)
+            {
+                exp = SP_GRAINBUDS_AM_MIN_EXP;
+                status = GXSetFloat(_hDevice[0], GX_FLOAT_EXPOSURE_TIME, exp);
+                if(status != GX_STATUS_SUCCESS)
+                    SP_LOG_WARN("设置曝光失败");
+                else
+                    s_curExp = exp;
+                singleTrigger();
+                return false;
+            }
+            else
+            {
+                s_curExp = exp;
+            }
+        }
+        s_firstAdjust = false;
+    }
+
+    cv::Mat result;
+    mat.convertTo(result, -1, SP_GRAINBUDS_BACK_COEF);
+    float bri = calcLightInternal(result);
+    SP_LOG_INFO(QString("cur gain is:%0, expose is:%1,brightness is:%2").arg(QString::number(s_curGain)).arg(QString::number(s_curExp)).arg(QString::number(bri)));
+    if(bri < SP_GRAINBUDS_AM_MIN_BRI)
+    {
+        if(abs(SP_GRAINBUDS_AM_MAX_EXP - s_curExp) < 5)
+        {
+            gain = s_curGain + 1;
+            if(gain > SP_GRAINBUDS_AM_MAX_GAIN)
+            {
+                SP_LOG_WARN("没有找到合适的曝光和增益组合，亮度偏小，请调整光圈");
+                _setExpMode = false;
+                handleSetExpFinish(AM, false);
+            }
+            else
+            {
+                status = GXSetFloat(_hDevice[0], GX_FLOAT_GAIN, gain);
+                if(status != GX_STATUS_SUCCESS)
+                    SP_LOG_WARN("设置增益失败");
+                else
+                    s_curGain = gain;
+            }
+        }
+        else
+        {
+            exp = s_curExp + 5;
+            status = GXSetFloat(_hDevice[0], GX_FLOAT_EXPOSURE_TIME, exp);
+            if(status != GX_STATUS_SUCCESS)
+                SP_LOG_WARN("设置曝光失败");
+            else
+                s_curExp = exp;
+        }
+    }
+    else if(bri > SP_GRAINBUDS_AM_MAX_BRI)
+    {
+        if(abs(s_curExp - SP_GRAINBUDS_AM_MIN_EXP) < 5)
+        {
+            gain = s_curGain - 1;
+            if(gain < SP_GRAINBUDS_AM_MIN_GAIN)
+            {
+                SP_LOG_WARN("没有找到合适的曝光和增益组合，亮度偏大，请调整光圈");
+                _setExpMode = false;
+                handleSetExpFinish(AM, false);
+            }
+            else
+            {
+                status = GXSetFloat(_hDevice[0], GX_FLOAT_GAIN, gain);
+                if(status != GX_STATUS_SUCCESS)
+                    SP_LOG_WARN("设置增益失败");
+                else
+                    s_curGain = gain;
+            }
+        }
+        else
+        {
+            exp = s_curExp - 5;
+            status = GXSetFloat(_hDevice[0], GX_FLOAT_EXPOSURE_TIME, exp);
+            if(status != GX_STATUS_SUCCESS)
+                SP_LOG_WARN("设置曝光失败");
+            else
+                s_curExp = exp;
+        }
+    }
+    else
+    {
+        SP_LOG_INFO(QString("cur ex is:%0,gain is:%1").arg(QString::number(s_curExp)).arg(QString::number(s_curGain)));
+        SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setAmExp(s_curExp);
+        SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setAmGain(s_curGain);
+        handleSetExpFinish(AM, true);
+        finish = true;
+    }
+    if(_setExpMode && !finish)
+        singleTrigger();
+
+    return finish;
+}

@@ -13,7 +13,6 @@
 #include "net_modbus.h"
 #include "net_udp.h"
 #include "net_adapter/net_tcpclient.h"
-#include "net_adapter/net_http.h"
 
 namespace Speedpro { namespace Venus { namespace Adapter {
 
@@ -23,7 +22,6 @@ enum NET_ADAPTER_TYPE
     FTPUPLOADER = 1,
     MODBUS = 2,
     UDP = 3,
-    HTTP = 4,
     TCP_CLIENT
 };
 

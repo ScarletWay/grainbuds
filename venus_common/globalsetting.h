@@ -62,11 +62,6 @@ public:
     int logStoreDuration(bool c_ = true); void setLogStoreDuration(int);
 #define SP_VENUS_LOG_STORE_DURATION (SP_VENUS_GLOBAL_SETTING_INSTANCE->logStoreDuration())
 
-    // [r] database config path
-#define COMMONSETTING_DB_CONFIG "dbConfig"
-    QString dbConfig(bool c_ = true);
-#define SP_VENUS_DB_CONFIG (SP_VENUS_GLOBAL_SETTING_INSTANCE->dbConfig())
-
 signals:
     void settingChanged(const QString & group, const QString & name, const QVariant & newValue);
 
@@ -86,7 +81,6 @@ private:
     {
         bool    isDebugLogEnabled;
         int     logStoreDuration;
-        QString dbConfig;
     } _cache;
     void initializeCache();
 };

@@ -52,8 +52,6 @@ public:
 #define SP_GRAINBUDS_PLC_PORT (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.plcPort())
     uint16_t slaveAddr();
 #define SP_GRAINBUDS_SLAVE_ADDR (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.slaveAddr())
-    QString chainName();
-#define SP_GRAINBUDS_CHAIN_NAME (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.chainName())
     int contDefCnt();
 #define SP_GRAINBUDS_CONT_DEF_CNT (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.contDefCnt())
     // [r]
@@ -160,12 +158,6 @@ public:
 
     QString getLogLevel();
 #define SP_GRAINBUDS_GET_LOG_LEVEL (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.getLogLevel())
-
-    QString grafana_ip();
-#define SP_GRAINBUDS_GRAFANA_IP (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.grafana_ip())
-
-    QString grafana_port();
-#define SP_GRAINBUDS_GRAFANA_PORT (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.grafana_port())
 
     QString devId();
 #define SP_GRAINBUDS_DEV_ID (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.devId())

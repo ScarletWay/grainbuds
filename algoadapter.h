@@ -8,6 +8,7 @@
 #include "crka.h"
 #include "algoresult.h"
 #include "GxIAPI.h"
+#include "grainbudsconstants.h"
 
 namespace Speedpro { namespace Venus { namespace GrainBuds {
 
@@ -27,7 +28,7 @@ class algoAdapter : public QObject
 {
     Q_OBJECT
 public:
-    algoAdapter(ALGO_TYPE type_);
+    algoAdapter(ALGO_TYPE type_, CameraSource camSource = CAM_LEFT);
     QString getStatData() { return _statString; }
     void setSingleDebug(bool);
     bool isAlgoRunning() {return _isAlgoRunning;}
@@ -74,6 +75,7 @@ private:
     int             _imgSize = 1280 * 480 * 4;
     ALGO_TYPE       _algoType;
     QString         _initTime;
+    CameraSource    _cameraSource;
 };
 
 } } }

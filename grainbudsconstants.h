@@ -13,6 +13,21 @@
 #define SP_VENUS_GRAINBUDS_SETTING_INSTANCE (Singleton<Speedpro::Venus::GrainBuds::GrainBudsSetting>::instance())
 #endif
 
+namespace Speedpro { namespace Venus { namespace GrainBuds {
+
+enum CameraSource
+{
+    CAM_LEFT = 0,
+    CAM_RIGHT = 1
+};
+
+inline QString cameraSourceLabel(CameraSource src)
+{
+    return src == CAM_LEFT ? QStringLiteral("Left") : QStringLiteral("Right");
+}
+
+} } }
+
 // serialport items
 #define GRAINBUDS_SETTING_GENERAL           "General"
 #define GRAINBUDS_SETTING_BAUD_RATE         "baudRate"

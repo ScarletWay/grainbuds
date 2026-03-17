@@ -24,14 +24,16 @@
 #include "algoadapter.h"
 #include "grainbudsclientmsgcode.h"
 #include "grainbudsalgoresults.h"
-#include "grainbudsnetcommand.h"
 #include "qunsortedmap.h"
 #include "net_adapter/net_module.h"
-#include "dbadapter.h"
+#include <opencv2/core.hpp>
+
 
 using namespace Speedpro::Venus::Adapter;
 
 namespace Speedpro { namespace Venus { namespace GrainBuds {
+
+// CameraSource enum is defined in grainbudsconstants.h
 
 enum CCD_WORKSTATUS
 {
@@ -105,13 +107,14 @@ class GrainBudsController : public QObject
 {
     Q_OBJECT
 public:
-    explicit GrainBudsController(QObject *parent = 0);
+    explicit GrainBudsController(CameraSource camSource, QObject *parent = 0);
     ~GrainBudsController();
     void setCallAlg(bool iscall) {_callAlg = iscall;}
     void setShowImg(bool isShowImg) {_showImg = isShowImg;}
     void setSaveImg(bool isSaveImg) {_saveImg = isSaveImg;}
     void closeImgBuffer(bool);
-    void setCamIP(QString ip_) {_ipAddr = ip_;}
+    CameraSource cameraSource() const { return _cameraSource; }
+    QString cameraLabel() const { return cameraSourceLabel(_cameraSource); }
 
 signals:
     void newNetData(const QByteArray &);
@@ -132,24 +135,26 @@ signals:
     void executeModbusDate(const net_parameter &);
     void executeUdpDate(const net_parameter &);
     void executeFtpUpload(const net_parameter &);
-    void executeHttpUpload(const net_parameter &);
     void writePlcIp(QString,QString,int);
     void writeIpToDB(QString,QString,int);
     void updateCurVerToDB(QString,int);
     void needUpdatePlc(QString,int);
     void getDevVerFromDB(QString);
     void lostImage(GX_FRAME_CALLBACK_PARAM &);
-    void setExp(ALGO_TYPE);
+    void newFrame(GX_FRAME_CALLBACK_PARAM &);
     void readElec(const net_parameter &);
     void stickLevel(int);
 
 public slots:
     void init();
+    void setTriggerHW();
+    void setTriggerSW();
+    void singleTrigger();
+
+private slots:
     void handleNewImage(GX_FRAME_CALLBACK_PARAM &);
     void handleCamInit(bool r_);
     void handleSetExpFinish(ALGO_TYPE,bool);
-
-private slots:
     void handleSerialportInit(bool);
     void interruptedHandler();
     void resetQueue();
@@ -173,6 +178,10 @@ private slots:
     void plcConnectState(bool);
     void handleSaveImg(const net_result &);
     void handleTrigCntCalc();
+    void findCamera();
+    void handleCameraOffline(int);
+    void triggerOnce();
+    void handleTestAlgoTimer();
     void getElecMeterData();
     void handleReadElec(const net_result & r_);
     void elecConnectState(bool);
@@ -184,10 +193,19 @@ private:
     void generateStatus();
     bool isIpOnline(QString);
     bool ipToLineName(QString);
-    void uploadDashBoardMsg(QJsonArray &);
     void writeHeartBeat();
     float calcAvgBri(ALGO_TYPE);
     void startAdjustMode();
+    void initCamera();
+    GX_STATUS openDevice(int no_);
+    GX_STATUS CloseDevice(int no_);
+    GX_STATUS resetCamera();
+    GX_STATUS setCameraIp();
+    void getLocalIp();
+    bool setExpCamera(ALGO_TYPE t_, cv::Mat& mat);
+    float calcLightInternal(cv::Mat img);
+    static void GX_STDC OnFrameCallbackFun(GX_FRAME_CALLBACK_PARAM* pFrame);
+    static void GX_STDC OnDeviceOfflineCallbackFun(void* pUserParam);
 
 private:
     algoAdapter * algo_ac = nullptr;
@@ -226,7 +244,6 @@ private:
     bool  _isAMIdle = true;
     bool  _showImg  = false;
     bool  _saveImg  = false;
-    QString _ipAddr;
     QList<unsigned int*> _staticAddrList;
 
     QThread * _tnet = nullptr;
@@ -241,7 +258,6 @@ private:
     net_module * _netModbus = nullptr;
     net_module * _netUdp = nullptr;
     net_module * _netFtp = nullptr;
-    net_module * _netHttp = nullptr;
     net_module * _netTcpClient = nullptr;
     QTimer * _getCmdTimer = nullptr;
     QTimer * _findAllDevTimer = nullptr;
@@ -250,11 +266,8 @@ private:
     int     _maxTimeOutCnt = 5;
     QString _lineName;
 
-    DBAdapter  * _db = nullptr;
-    QThread    * _tdb = nullptr;
     QMap<QString,int> _updateVerMap;
     QMap<QString,int> _curVerMap;
-    int   _dbQueryInterval = 0;
     uint16_t _plcAddr =  -1;
     bool _algoBusy = false;
     int _contInpFrameCnt = 0;
@@ -272,10 +285,7 @@ private:
     int _feedCnt = 0;
     int _bowCnt = 0;
     int _thinCnt = 0;
-    QString _devId;
     QString _lineId;
-    QString _devSn;
-    QString _specs;
     int _contDefCnt = 0;
     QStringList _bldFeatNameList;
     QStringList _fldFeatNameList;
@@ -293,6 +303,28 @@ private:
     QDateTime _lastReadBowTime;  
     QDateTime _lastModbusResponseTime;
 
+    // Camera members
+    static GrainBudsController* _mypoint;
+    static int _frontTrigCnt;
+    static int _faInpFrmCnt;
+    GX_STATUS _camStats[2];
+    GX_DEV_HANDLE _hDevice[2];
+    GX_OPEN_PARAM _stOpenParam[2];
+    uint32_t _nDeviceNum = 0;
+    int _needCamCnt = 1;
+    int _usedCamCnt = 0;
+    bool _camReady = false;
+    QString _localIp;
+    QMap<QString,QString> _macIpMap;
+    QVector<QString> _macArry;
+    QTimer * _findCamTimer = nullptr;
+    QTimer * _softTrigTimer = nullptr;
+    QTimer * _callAlgoTimer = nullptr;
+    bool _algoInitSuccess = false;
+    ALGO_TYPE _adjustType = ALGO_TYPE::DEFAULT;
+    bool _firstAdjust = false;
+    int _sendTrigCnt = 0;
+    CameraSource _cameraSource;
 };
 
 } } }

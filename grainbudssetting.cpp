@@ -123,11 +123,6 @@ uint16_t GrainBudsSetting::slaveAddr()
     return _settings->value("slaveAddr",-1).toInt();
 }
 
-QString GrainBudsSetting::chainName()
-{
-    return _settings->value("chainName","").toString();
-}
-
 int GrainBudsSetting::contDefCnt()
 {
     return _settings->value("contDefCnt").toInt();
@@ -365,16 +360,6 @@ QString GrainBudsSetting::getCamNames()
 QString GrainBudsSetting::getLogLevel()
 {
     return _settings->value("logLevel").toString();
-}
-
-QString GrainBudsSetting::grafana_ip()
-{
-    return _settings->value("grafana_ip","").toString();
-}
-
-QString GrainBudsSetting::grafana_port()
-{
-    return _settings->value("grafana_port","").toString();
 }
 
 QString GrainBudsSetting::devId()

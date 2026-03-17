@@ -27,7 +27,7 @@ SOURCES += \
     $$PWD/objectfactory.cpp \
     $$PWD/qaesencryption.cpp
 
-ini_files = $$PWD/Venus_Global_Setting.ini $$PWD/Venus_Database.ini
+ini_files = $$PWD/Venus_Global_Setting.ini
 OTHER_FILES += $$ini_files
 
 # depoly *.ini files

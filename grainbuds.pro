@@ -28,10 +28,8 @@ SOURCES += main.cpp\
         mainwindow.cpp \
     imagelabel.cpp \
     grainbudssetting.cpp \
-    ccdadapter.cpp \
     grainbudscontroller.cpp \
     Common.cpp \
-    grainbudsnetcommand.cpp \
     mbcrc.cpp \
     threadableobject.cpp \
     net_adapter/net_adapter.cpp \
@@ -44,12 +42,9 @@ SOURCES += main.cpp\
     net_adapter/net_tcpclient.cpp \
     net_adapter/net_tcpserver.cpp \
     algoadapter.cpp \
-    algoresult.cpp \
     grainbudsalgoresults.cpp \
     imoveable.cpp \
     net_adapter/net_udp.cpp \
-    dbadapter.cpp \
-    net_adapter/net_http.cpp \
     spdiroperation.cpp
 
 HEADERS  += mainwindow.h \
@@ -66,7 +61,6 @@ HEADERS  += mainwindow.h \
     qunsortedmap.h \
     $$files(./gxView/*.h) \
     Common.h \
-    grainbudsnetcommand.h \
     mbcrc.h \
     threadableobject.h \
     imoveable.h \
@@ -82,7 +76,6 @@ HEADERS  += mainwindow.h \
     net_adapter/net_result.h \
     net_adapter/net_tcpclient.h \
     net_adapter/net_tcpserver.h \
-    ccdadapter.h \
     grainbudsclientmsgcode.h \
     ithreadable.h \
     qunsortedmap.h \
@@ -92,8 +85,6 @@ HEADERS  += mainwindow.h \
     net_adapter/iadapter.h \
     net_adapter/iresult.h \
     net_adapter/net_udp.h \
-    dbadapter.h \
-    net_adapter/net_http.h \
     spdiroperation.h
 
 FORMS    += mainwindow.ui
@@ -152,5 +143,4 @@ DISTFILES += \
     ftpServerSetting.ini \
     algo.ini \
     default_style.qss \
-    grainbuds.ini \
-    evaparamlist
+    grainbuds.ini
