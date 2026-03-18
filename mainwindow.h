@@ -16,6 +16,10 @@
 #include "grainbudscontroller.h"
 #include "Common.h"
 
+class LicenseTimeGuard;
+class LicenseManager;
+class LicenseDialog;
+
 #include <QFileDialog>
 
 #include "GxIAPI.h"
@@ -96,7 +100,9 @@ class MainWindow : public QMainWindow
     Q_OBJECT
 
 public:
-    explicit MainWindow(QWidget *parent = 0);
+    explicit MainWindow(LicenseTimeGuard *timeGuard = nullptr,
+                        LicenseManager *licenseManager = nullptr,
+                        QWidget *parent = 0);
     ~MainWindow();
 
 signals:
@@ -119,6 +125,7 @@ private slots:
     void updateOutput();
 
 protected:
+    void closeEvent(QCloseEvent *event) override;
     void mousePressEvent(QMouseEvent *e) override {
         if (e->button() == Qt::LeftButton)
             m_dragPos = e->globalPos() - frameGeometry().topLeft();
@@ -132,6 +139,9 @@ private:
     void initUI();
     void initController(CameraPanel & panel, CameraSource camSource);
     void terminate();
+    void updateLicenseLabel();
+    void showLicenseWindow();
+    void onLicenseActivated();
     bool isConnectedToNetwork();
     void generateStatus(CameraPanel & panel);
     bool isDirExist(QString);
@@ -173,6 +183,10 @@ private:
 
     char *picData8bit = nullptr;
     QNetworkAccessManager * _nam = nullptr;
+
+    LicenseTimeGuard *_timeGuard = nullptr;
+    LicenseManager *_licenseManager = nullptr;
+    LicenseDialog *_licenseDialog = nullptr;
 
     QStringList ver;
     int _bufferedCount = 0;

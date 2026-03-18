@@ -8,7 +8,11 @@
 **************************************************************************/
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
+#include "licensetimeguard.h"
+#include "licensemanager.h"
+#include "licensedialog.h"
 #include <QSettings>
+#include <QCloseEvent>
 
 
 int MainWindow::_frontTrigCnt = 0;
@@ -33,15 +37,17 @@ const QMap<QString, Log4Qt::Level::Value> Log_Level_map = {
 };
 
 
-MainWindow::MainWindow(QWidget *parent) :
+MainWindow::MainWindow(LicenseTimeGuard *timeGuard, LicenseManager *licenseManager, QWidget *parent) :
     QMainWindow(parent),
     ui(new Ui::MainWindow),
     logTimer(new QTimer),
-    outputTimer(new QTimer)
+    outputTimer(new QTimer),
+    _timeGuard(timeGuard),
+    _licenseManager(licenseManager)
 {
     ui->setupUi(this);
-    resize(1920, 1080);
-    move(0, 0);
+    setWindowFlags(Qt::FramelessWindowHint);
+    showMaximized();
 
     //log
     _logger = Log4Qt::Logger::rootLogger();
@@ -116,9 +122,15 @@ MainWindow::MainWindow(QWidget *parent) :
     _panels[CAM_RIGHT].txt_spMsg = ui->txt_spMsg_right;
     _panels[CAM_RIGHT].btnReset = ui->btnReset_right;
 
-    // Initialize both controllers
-    initController(_panels[CAM_LEFT], CAM_LEFT);
-    initController(_panels[CAM_RIGHT], CAM_RIGHT);
+    // Initialize both controllers (skip if time tampering or license invalid)
+    if (!_timeGuard || !_timeGuard->isTimeTampered()) {
+        LicenseManager::LicenseStatus st = _licenseManager ? _licenseManager->checkLicense()
+                                                           : LicenseManager::Invalid;
+        if (st == LicenseManager::Valid || st == LicenseManager::Forever) {
+            initController(_panels[CAM_LEFT], CAM_LEFT);
+            initController(_panels[CAM_RIGHT], CAM_RIGHT);
+        }
+    }
 
     // Connect reset buttons
     connect(ui->btnReset_left, &QPushButton::clicked, this, [this]() {
@@ -162,14 +174,18 @@ MainWindow::MainWindow(QWidget *parent) :
     ver.append("version:" + QString(VERSION));
     ui->lbl_ver->setText(ver.join("\n"));
 
-    if(!SP_VENUS_GRAINBUDS_SETTING_INSTANCE.isAutoTrig())
+    if(!SP_VENUS_GRAINBUDS_SETTING_INSTANCE.isAutoTrig() && (!_timeGuard || !_timeGuard->isTimeTampered()))
     {
-        // Set hardware trigger for both controllers
+        // Set hardware trigger for both controllers (only if controllers were initialized)
         for(int i = 0; i < 2; ++i)
-            QMetaObject::invokeMethod(_panels[i].controller, "setTriggerHW", Qt::QueuedConnection);
+            if (_panels[i].controller)
+                QMetaObject::invokeMethod(_panels[i].controller, "setTriggerHW", Qt::QueuedConnection);
     }
 
     setWindowTitle("grainbuds_dual");
+
+    // Show license activation window if license is invalid/expired
+    showLicenseWindow();
 }
 
 void MainWindow::initController(CameraPanel & panel, CameraSource camSource)
@@ -246,13 +262,99 @@ void MainWindow::handleNewMessage(CameraSource src, GRAINBUDS_MSGCODE code, cons
 
 void MainWindow::initUI()
 {
-    // Always show images
-    for(int i = 0; i < 2; ++i)
-    {
-        _panels[i].controller->setShowImg(true);
+    // Show red license warning if time tampering detected
+    if (_timeGuard && _timeGuard->isTimeTampered()) {
+        ui->lbl_license->setStyleSheet("color: red; font-weight: bold;");
+        ui->lbl_license->setText(QStringLiteral("License: 异常"));
+        return;
     }
 
+    // Update license label from LicenseManager
+    updateLicenseLabel();
+
     ui->lbl_ver->setText(ver.join("\n"));
+}
+
+void MainWindow::updateLicenseLabel()
+{
+    if (!_licenseManager) {
+        ui->lbl_license->setText("");
+        return;
+    }
+
+    LicenseManager::LicenseStatus st = _licenseManager->checkLicense();
+    switch (st) {
+    case LicenseManager::Forever:
+        ui->lbl_license->setStyleSheet("color: green; font-weight: bold;");
+        ui->lbl_license->setText("License: FOREVER");
+        break;
+    case LicenseManager::Valid: {
+        int days = _licenseManager->daysRemaining();
+        QDate exp = _licenseManager->expireDate();
+        QString text = QString("License: %1 days left (exp: %2)")
+                           .arg(days)
+                           .arg(exp.toString("yyyy-MM-dd"));
+        if (days < 30)
+            ui->lbl_license->setStyleSheet("color: red; font-weight: bold;");
+        else if (days < 90)
+            ui->lbl_license->setStyleSheet("color: orange; font-weight: bold;");
+        else
+            ui->lbl_license->setStyleSheet("color: green; font-weight: bold;");
+        ui->lbl_license->setText(text);
+        break;
+    }
+    case LicenseManager::Expired:
+        ui->lbl_license->setStyleSheet("color: red; font-weight: bold;");
+        ui->lbl_license->setText(QStringLiteral("License: 已过期"));
+        break;
+    case LicenseManager::Invalid:
+    default:
+        ui->lbl_license->setStyleSheet("color: red; font-weight: bold;");
+        ui->lbl_license->setText(QStringLiteral("License: 无效"));
+        break;
+    }
+}
+
+void MainWindow::closeEvent(QCloseEvent *event)
+{
+    // Prevent accidental closing — the application should not be easy to close
+    event->ignore();
+}
+
+void MainWindow::showLicenseWindow()
+{
+    if (!_licenseManager || (_timeGuard && _timeGuard->isTimeTampered()))
+        return;
+
+    LicenseManager::LicenseStatus st = _licenseManager->checkLicense();
+    if (st == LicenseManager::Invalid || st == LicenseManager::Expired) {
+        _licenseDialog = new LicenseDialog(_licenseManager, _timeGuard, this);
+        connect(_licenseDialog, &LicenseDialog::activated, this, &MainWindow::onLicenseActivated);
+        _licenseDialog->show();
+    }
+}
+
+void MainWindow::onLicenseActivated()
+{
+    if (_licenseDialog) {
+        _licenseDialog->hide();
+        _licenseDialog->deleteLater();
+        _licenseDialog = nullptr;
+    }
+    updateLicenseLabel();
+
+    // Start controllers now that license is valid
+    if (!_timeGuard || !_timeGuard->isTimeTampered()) {
+        if (!_panels[CAM_LEFT].controller)
+            initController(_panels[CAM_LEFT], CAM_LEFT);
+        if (!_panels[CAM_RIGHT].controller)
+            initController(_panels[CAM_RIGHT], CAM_RIGHT);
+
+        if (!SP_VENUS_GRAINBUDS_SETTING_INSTANCE.isAutoTrig()) {
+            for (int i = 0; i < 2; ++i)
+                QMetaObject::invokeMethod(_panels[i].controller, "setTriggerHW", Qt::QueuedConnection);
+        }
+    }
 }
 
 void MainWindow::terminate()

@@ -44,7 +44,10 @@ SOURCES += main.cpp\
     grainbudsalgoresults.cpp \
     imoveable.cpp \
     net_adapter/net_udp.cpp \
-    spdiroperation.cpp
+    spdiroperation.cpp \
+    licensetimeguard.cpp \
+    licensemanager.cpp \
+    licensedialog.cpp
 
 HEADERS  += mainwindow.h \
     unistdclose.h \
@@ -83,9 +86,13 @@ HEADERS  += mainwindow.h \
     net_adapter/iadapter.h \
     net_adapter/iresult.h \
     net_adapter/net_udp.h \
-    spdiroperation.h
+    spdiroperation.h \
+    licensetimeguard.h \
+    licensemanager.h \
+    licensedialog.h
 
-FORMS    += mainwindow.ui
+FORMS    += mainwindow.ui \
+    licensedialog.ui
 
 include($$PWD/algo/algo.pri)
 

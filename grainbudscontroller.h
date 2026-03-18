@@ -110,7 +110,7 @@ public:
     explicit GrainBudsController(CameraSource camSource, QObject *parent = 0);
     ~GrainBudsController();
     void setCallAlg(bool iscall) {_callAlg = iscall;}
-    void setShowImg(bool isShowImg) {_showImg = isShowImg;}
+
     void setSaveImg(bool isSaveImg) {_saveImg = isSaveImg;}
     void closeImgBuffer(bool);
     CameraSource cameraSource() const { return _cameraSource; }
@@ -238,7 +238,7 @@ private:
     int   _isSingleDebug = false;
     bool  _isReady = false;
     bool  _isAMIdle = true;
-    bool  _showImg  = false;
+    bool  _showImg  = true;
     bool  _saveImg  = false;
     QList<unsigned int*> _staticAddrList;
 

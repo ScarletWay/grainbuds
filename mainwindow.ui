@@ -45,6 +45,23 @@
     <property name="spacing">
      <number>2</number>
     </property>
+    <!-- License label at top-right -->
+    <item>
+     <widget class="QLabel" name="lbl_license">
+      <property name="font">
+       <font>
+        <pointsize>10</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+      <property name="alignment">
+       <set>Qt::AlignRight|Qt::AlignVCenter</set>
+      </property>
+     </widget>
+    </item>
     <!-- ========== TOP PANEL: Left Camera ========== -->
     <item>
      <layout class="QHBoxLayout" name="hLayout_left" stretch="8,3,2">
