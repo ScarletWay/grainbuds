@@ -736,17 +736,14 @@ void MainWindow::sendChainMachineSettings(const QJsonObject &settings)
     int slaveAddr = settings.value("slaveAddr").toInt(0);
     int contDefCnt = settings.value("contDefCnt").toInt(0);
     int camOffsetCnt = settings.value("camOffsetCnt").toInt(0);
-    int bowOffsetCnt = settings.value("bowOffsetCnt").toInt(0);
 
-    // Register layout: [slaveAddr][contDefCnt][camOffsetCnt][bowOffsetCnt]
+    // Register layout: [slaveAddr][contDefCnt][camOffsetCnt]
     data.append(static_cast<char>((slaveAddr >> 8) & 0xFF));
     data.append(static_cast<char>(slaveAddr & 0xFF));
     data.append(static_cast<char>((contDefCnt >> 8) & 0xFF));
     data.append(static_cast<char>(contDefCnt & 0xFF));
     data.append(static_cast<char>((camOffsetCnt >> 8) & 0xFF));
     data.append(static_cast<char>(camOffsetCnt & 0xFF));
-    data.append(static_cast<char>((bowOffsetCnt >> 8) & 0xFF));
-    data.append(static_cast<char>(bowOffsetCnt & 0xFF));
 
     net_parameter netp(NET_ACTIONS::WRITE_BLINDGRAB_PARAM, CALLER::PROC_CTL);
     netp.setValue(NET_PARAS::BLINDGRAB_DATA, data);
@@ -796,14 +793,13 @@ void MainWindow::pollBlindGrabReady()
 
 void MainWindow::handleBlindGrabParamRead(const QByteArray &plcData)
 {
-    if (plcData.size() < 8 || !_spmLoader || _spmLoader->count() == 0)
+    if (plcData.size() < 6 || !_spmLoader || _spmLoader->count() == 0)
         return;
 
-    // Decode 4 registers from PLC: [slaveAddr][contDefCnt][camOffsetCnt][bowOffsetCnt]
+    // Decode 3 registers from PLC: [slaveAddr][contDefCnt][camOffsetCnt]
     int plcSlaveAddr   = (static_cast<uchar>(plcData[0]) << 8) | static_cast<uchar>(plcData[1]);
     int plcContDefCnt  = (static_cast<uchar>(plcData[2]) << 8) | static_cast<uchar>(plcData[3]);
     int plcCamOffset   = (static_cast<uchar>(plcData[4]) << 8) | static_cast<uchar>(plcData[5]);
-    int plcBowOffset   = (static_cast<uchar>(plcData[6]) << 8) | static_cast<uchar>(plcData[7]);
 
     // Compare with current combobox selection
     int curIdx = ui->cmb_algoType->currentIndex();
@@ -814,53 +810,42 @@ void MainWindow::handleBlindGrabParamRead(const QByteArray &plcData)
     QJsonObject curSettings = curEntry.chainMachineSettings;
     if (plcSlaveAddr  == curSettings.value("slaveAddr").toInt(0) &&
         plcContDefCnt == curSettings.value("contDefCnt").toInt(0) &&
-        plcCamOffset  == curSettings.value("camOffsetCnt").toInt(0) &&
-        plcBowOffset  == curSettings.value("bowOffsetCnt").toInt(0)) {
+        plcCamOffset  == curSettings.value("camOffsetCnt").toInt(0)) {
         return; // PLC matches current selection, nothing to do
     }
 
-    // Find the matching algo type entry from spm
+    // Build QJsonObject from PLC values
+    QJsonObject plcSettings;
+    plcSettings["slaveAddr"] = plcSlaveAddr;
+    plcSettings["contDefCnt"] = plcContDefCnt;
+    plcSettings["camOffsetCnt"] = plcCamOffset;
+
+    // Find a matching algo type entry from spm
     int matchIdx = -1;
     for (int i = 0; i < _spmLoader->count(); ++i) {
         QJsonObject s = _spmLoader->typeAt(i).chainMachineSettings;
         if (s.value("slaveAddr").toInt(0)    == plcSlaveAddr &&
             s.value("contDefCnt").toInt(0)   == plcContDefCnt &&
-            s.value("camOffsetCnt").toInt(0)  == plcCamOffset &&
-            s.value("bowOffsetCnt").toInt(0)  == plcBowOffset) {
+            s.value("camOffsetCnt").toInt(0)  == plcCamOffset) {
             matchIdx = i;
             break;
         }
     }
 
-    if (matchIdx < 0 || matchIdx == curIdx)
-        return;
-
-    SpmLoader::AlgoTypeEntry newEntry = _spmLoader->typeAt(matchIdx);
-    SP_LOG_INFO("BlindGrab PLC settings differ, syncing to: " + newEntry.name);
-
-    // Save to settings files
-    SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setAlgoType(newEntry.name);
-    if (_algoIni) {
-        for (auto it = newEntry.algoParams.constBegin(); it != newEntry.algoParams.constEnd(); ++it)
-            _algoIni->setValue(it.key(), it.value().toVariant());
-        _algoIni->sync();
-    }
-    if (_appIni) {
-        for (auto it = newEntry.chainMachineSettings.constBegin(); it != newEntry.chainMachineSettings.constEnd(); ++it)
-            _appIni->setValue(it.key(), it.value().toVariant());
-        _appIni->sync();
-    }
-
-    // Update combobox without triggering onAlgoTypeChanged
-    ui->cmb_algoType->blockSignals(true);
-    ui->cmb_algoType->setCurrentIndex(matchIdx);
-    ui->cmb_algoType->blockSignals(false);
-
-    // Reinit algos with new parameters
-    emit algoInit();
-
-    for (int i = 0; i < 2; ++i) {
-        if (_panels[i].txt_spMsg)
-            _panels[i].txt_spMsg->append(TEXT_LOG(QString("盲抓PLC参数变更, 同步为: %1").arg(newEntry.name)));
+    if (matchIdx >= 0 && matchIdx != curIdx) {
+        // PLC values match a different known product type — switch to it
+        SP_LOG_INFO("BlindGrab PLC product changed, switching to: " + _spmLoader->typeAt(matchIdx).name);
+        // Changing combobox triggers onAlgoTypeChanged which handles
+        // ini writes, PLC writes, algo reinit, and controller reset
+        ui->cmb_algoType->setCurrentIndex(matchIdx);
+    } else if (matchIdx < 0) {
+        // PLC values don't match any known entry — record to current entry in .spm
+        SP_LOG_INFO("BlindGrab PLC settings changed, recording to .spm");
+        _spmLoader->updateChainMachineSettings(curIdx, plcSettings);
+        _spmLoader->save();
+        for (int i = 0; i < 2; ++i) {
+            if (_panels[i].txt_spMsg)
+                _panels[i].txt_spMsg->append(TEXT_LOG("盲抓PLC参数变更, 已记录到.spm"));
+        }
     }
 }

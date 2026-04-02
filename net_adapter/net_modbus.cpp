@@ -334,18 +334,6 @@ void net_Modbus::reply_ReadHoldingRegister()
             emit result(res);
             break;
         }
-        case REG_ADDR::BOW_MSG_REG:
-        {
-            QByteArray arr;
-            for(uint16_t i = 0; i< unit.valueCount(); i++)
-            {
-                arr.append((unit.value(i) & 0xFF00) >> 8);
-                arr.append(unit.value(i) & 0xFF);
-            }
-            res.setValue(NET_RESULTS::NET_RES_READ_BOW_MSG, arr);
-            emit result(res);
-            break;
-        }
         case REG_ADDR::BLINDGRAB_READY_REG:
         {
             quint16 val = unit.value(0);
@@ -435,8 +423,6 @@ void net_Modbus::writeHoldingRegister(int startAddress,QByteArray & data_)
                         res.setValue(NET_RESULTS::NET_RES_FRONT_CMD,val);
                     else if(_lastRegAddr == FRONT_STATUS_REG)
                         res.setValue(NET_RESULTS::NET_RES_FRONT_STATUS,val);
-                    else if(_lastRegAddr == BOW_MSG_REG)
-                        res.setValue(NET_RESULTS::NET_RES_CLEAR_BOW_MSG,val);
                     emit result(res);
                     //                    SP_LOG_INFO("write holding register success");
                 }
@@ -676,33 +662,6 @@ void net_Modbus::execute(const net_parameter & p)
         {
             _lastAction = p.action();
             readHoldingRegister(FEED_MSG_REG,24);
-            if(caller_key != DIRECT_EXEC)
-                _netList.append(p);
-        }
-        else
-            _netList.append(p);
-        break;
-    case NET_ACTIONS::READ_BOW_MSG:
-        if(_netList.isEmpty() || caller_key == DIRECT_EXEC)
-        {
-            _lastAction = p.action();
-            readHoldingRegister(BOW_MSG_REG,2);
-            if(caller_key != DIRECT_EXEC)
-                _netList.append(p);
-        }
-        else
-            _netList.append(p);
-        break;
-    case NET_ACTIONS::CLEAR_BOW_MSG:
-        if(_netList.isEmpty() || caller_key == DIRECT_EXEC)
-        {
-            _lastAction = p.action();
-            QByteArray data;
-            data.append(QChar(0));
-            data.append(QChar(0));
-            data.append(QChar(0));
-            data.append(QChar(0));
-            writeHoldingRegister(BOW_MSG_REG,data);
             if(caller_key != DIRECT_EXEC)
                 _netList.append(p);
         }

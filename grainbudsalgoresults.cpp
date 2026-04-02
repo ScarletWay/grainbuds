@@ -23,11 +23,6 @@ QByteArray GrainBudsAlgoResults::serialize()
             allSticksdefect.append(res);
         }
 
-        QJsonArray bowResult;
-        foreach (int s, _defectsFPGA) {
-            bowResult.append(s);
-        }
-
         json["msgType"] = GRAINBUDS_MSG_ALGOR;
 
         if(_trigcnt > 0)
@@ -37,7 +32,6 @@ QByteArray GrainBudsAlgoResults::serialize()
             allSticksdefect.append(trigJson);
         }
         json["iccsresult"] = allSticksdefect;
-        json["bowresult"] = bowResult;
         json["errType"] = _messge;
         json["index"] = _index;
 

@@ -21,8 +21,7 @@ Add a combobox at the top of the window for users to switch algo types. The opti
       "chainMachineSettings": {
         "slaveAddr": 6,
         "contDefCnt": 30,
-        "camOffsetCnt": 11,
-        "bowOffsetCnt": 8
+        "camOffsetCnt": 11
       }
     },
     {
@@ -34,8 +33,7 @@ Add a combobox at the top of the window for users to switch algo types. The opti
       "chainMachineSettings": {
         "slaveAddr": 7,
         "contDefCnt": 25,
-        "camOffsetCnt": 9,
-        "bowOffsetCnt": 6
+        "camOffsetCnt": 9
       }
     }
   ]
@@ -105,7 +103,7 @@ connect(_algoTypeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
    - Emit `algoInit()` to reinitialize both algo adapters.
 6. Reset controller status:
    - Call `GrainBudsController::resetStatus()` on both controllers (left/right panels).
-   - This clears result queues (`_amlvlList`, `_aclvlList`), image queues (`_amImgList`, `_acImgList`), algo result list (`_algoResList`), bow result list (`_bowResList`), brightness history (`_amBriList`), and resets all related counters (`_stickNo`, trigger counts, defect counts, etc.).
+   - This clears result queues (`_amlvlList`, `_aclvlList`), image queues (`_amImgList`, `_acImgList`), algo result list (`_algoResList`), brightness history (`_amBriList`), and resets all related counters (`_stickNo`, trigger counts, defect counts, etc.).
    - `resetStatus()` is a public slot extracted from the private `reset()` method, containing only the queue/counter cleanup — without NAS sync or `algoInit` emission.
 
 ### 5. Update `grainbuds.pro`

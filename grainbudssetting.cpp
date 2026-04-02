@@ -153,11 +153,6 @@ int GrainBudsSetting::camOffsetCnt()
     return _settings->value("camOffsetCnt", 11).toInt();
 }
 
-int GrainBudsSetting::bowOffsetCnt()
-{
-    return _settings->value("bowOffsetCnt", 8).toInt();
-}
-
 
 int GrainBudsSetting::c1expo()
 {

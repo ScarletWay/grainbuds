@@ -8,7 +8,7 @@ The GrainBuds application communicates with **3 PLCs** via **Modbus TCP**, actin
 |----------------|--------------------|------------------------------------------|
 | **ChainLeft**  | Left chain machine | App → PLC: algo results, heartbeat, alarms. |
 | **ChainRight** | Right chain machine| App → PLC: algo results, heartbeat, alarms. |
-| **BlindGrab**  | Blind grab machine | App → PLC: process parameters. PLC → App: feed/grab/thin counts. |
+| **BlindGrab**  | Blind grab machine | App → PLC: process parameters. PLC → App: feed/grab counts. |
 
 The BlindGrab machine places sticks onto both the Left and Right chains. The chain PLCs receive stick quality inspection results, while the BlindGrab PLC receives process parameters from the application.
 
@@ -460,3 +460,35 @@ All Modbus commands (actions) the application uses to communicate with PLCs:
 | `grainbudsalgoresults.h`        | Result aggregation and serialization                    |
 | `grainbudssetting.cpp/.h`       | INI config reader (PLC IP, port, slave addr, etc.)      |
 | `grainbuds.ini`                 | Runtime configuration file                              |
+
+---
+
+## 12. Complete Communication Register Table
+
+A single consolidated table of every Modbus communication between the App and all 3 PLCs, derived from `net_parameter.h` (`REG_ADDR` enum) and `net_modbus.cpp` (`execute()`).
+
+### 12.1 Chain PLC Communications (ChainLeft slave=2 / ChainRight slave=3)
+
+| # | Source | Destination | Slave Addr | Register (Name) | Register (Addr) | Modbus Type | Size | Content | Note |
+|---|--------|-------------|------------|------------------|-----------------|-------------|------|---------|------|
+| 1 | PLC | App | 2 / 3 | `STATUS_REG` | 0x18 (24) | Holding Register — Read | 1 reg (16-bit) | Chain machine status. b[0]=reset finished, b[4]=front chain stat, b[5]=back chain stat, b[8:15]=alarm msg | Polled every 150 ms |
+| 2 | PLC | App | 2 / 3 | `FRONT_CMD_REG` | 67 | Holding Register — Read | 1 reg (16-bit) | Front camera command word from PLC | Polled every 150 ms |
+| 3 | App | PLC | 2 / 3 | `FRONT_CMD_REG` | 67 | Holding Register — Write | 1 reg (16-bit) | Camera reset cmd: `0xB000`; Trigger count reset cmd: `0xF001` | Written on reset request |
+| 4 | App | PLC | 2 / 3 | `FRONT_RESULT_REG` | 68 | Holding Register — Write | 1 reg (16-bit) | Stick quality result. Format: `0x90XX` where XX = quality code (0–6). b[15]=new result, b[14:12]=result count (1), b[11:0]=code | Written immediately per stick detection |
+| 5 | App | PLC | 2 / 3 | `AC_LIGHT_REG` | 995 | Coil — Write | 1 coil | Normal (AC) light control: `1`=ON, `0`=OFF | On-demand |
+| 6 | App | PLC | 2 / 3 | `AM_LIGHT_REG` | 996 | Coil — Write | 1 coil | Backlight (AM) control: `1`=ON, `0`=OFF | On-demand |
+| 7 | App | PLC | 2 / 3 | `FRONT_STATUS_REG` | 1073 | Coil — Write | 3 coils | Front camera status (3 bits) | On status change |
+| 8 | App | PLC | 2 / 3 | `RESET_REG` | 1076 | Coil — Write | 1 coil | Reset complete acknowledgment: writes `0` | Written after app finishes reset |
+| 9 | App | PLC | 2 / 3 | `EXP_MODE_STAT_REG` | 1077 | Coil — Write | 3 coils | Exposure mode status (3 bits) | On mode change |
+| 10 | App | PLC | 2 / 3 | `FRONT_ALARM_REG` | 1080 | Coil — Write | 8 coils | Front camera alarm flags (8 bits from alarm byte) | On alarm change |
+| 11 | PLC | App | 2 / 3 | `FEED_MSG_REG` | 0x4010 (16400) | Holding Register — Read | 24 regs (48 bytes) | Feeding message data | Polled periodically |
+| 12 | PLC | App | 2 / 3 | `FRONT_TRIG_REG` | 0x402D (16429) | Holding Register — Read | 2 regs (32-bit) | PLC trigger beat count | Polled periodically |
+| 13 | PLC | App | 2 / 3 | `DEV_FIRM_REG` | 0x9C7D (40061) | Holding Register — Read | 2 regs (32-bit) | PLC firmware version | Read on connection |
+
+### 12.2 BlindGrab PLC Communications (slave=1)
+
+| # | Source | Destination | Slave Addr | Register (Name) | Register (Addr) | Modbus Type | Size | Content | Note |
+|---|--------|-------------|------------|------------------|-----------------|-------------|------|---------|------|
+| 1 | App | PLC | 1 | `BLINDGRAB_PARAM_REG` | 0x4000 (16384) | Holding Register — Write | Up to 252 regs (0x4000–0x40F8) | Process parameters: slave addr, contDefCnt, camOffsetCnt, feeding speed, grab intervals, thresholds, etc. | Written when params change |
+| 2 | PLC | App | 1 | `BLINDGRAB_READY_REG` | 0x4100 (16640) | Holding Register — Read | 1 reg (16-bit) | BlindGrab ready status: b[0]=1 means ready | Polled periodically |
+| 3 | PLC | App | 1 | `BLINDGRAB_PARAM_REG` | 0x4000 (16384) | Holding Register — Read | Up to 252 regs (0x4000–0x40F8) | Read back process parameters for verification | On demand |

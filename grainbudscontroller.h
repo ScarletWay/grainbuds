@@ -236,7 +236,6 @@ private:
 private:
     int _darkCorner;
     int _expoTime = 30;  // default value
-    double   _bow_rate = 0.0;
     int _levelTran;
     QString _gain;
     int rgbgain[4] {33,26,26,38};
@@ -289,19 +288,15 @@ private:
     QTimer* _trigCalcTimer = nullptr;
     int _grabCnt = 0;
     int _feedCnt = 0;
-    int _bowCnt = 0;
-    int _thinCnt = 0;
     QString _lineId;
     int _contDefCnt = 0;
     QStringList _bldFeatNameList;
     QStringList _fldFeatNameList;
     QList<int> _algoResList;
-    QList<int> _bowResList;
     int _contResMate = 0;
     bool _setExpMode = false;
     QList<float>    _amBriList;
     bool _isPlcOnline = false;
-    QDateTime _lastReadBowTime;  
     QDateTime _lastModbusResponseTime;
 
     // Camera members

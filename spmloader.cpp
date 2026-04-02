@@ -23,6 +23,7 @@ SpmLoader::SpmLoader(QObject *parent)
 bool SpmLoader::load(const QString &spmFilePath)
 {
     _types.clear();
+    _spmFilePath = spmFilePath;
 
     if (!QFile::exists(spmFilePath))
         return false;
@@ -103,4 +104,47 @@ SpmLoader::AlgoTypeEntry SpmLoader::typeByName(const QString &name) const
             return entry;
     }
     return AlgoTypeEntry();
+}
+
+void SpmLoader::updateChainMachineSettings(int index, const QJsonObject &settings)
+{
+    if (index >= 0 && index < _types.count())
+        _types[index].chainMachineSettings = settings;
+}
+
+bool SpmLoader::save()
+{
+    if (_spmFilePath.isEmpty() || _types.isEmpty())
+        return false;
+
+    QJsonArray typesArray;
+    for (const auto &entry : _types) {
+        QJsonObject obj;
+        obj["name"] = entry.name;
+        obj["algoParams"] = entry.algoParams;
+        obj["chainMachineSettings"] = entry.chainMachineSettings;
+        typesArray.append(obj);
+    }
+    QJsonObject root;
+    root["types"] = typesArray;
+    QJsonDocument doc(root);
+
+    QTemporaryDir tempDir;
+    if (!tempDir.isValid())
+        return false;
+
+    QString jsonPath = tempDir.path() + "/algotypes.json";
+    QFile jsonFile(jsonPath);
+    if (!jsonFile.open(QIODevice::WriteOnly))
+        return false;
+    jsonFile.write(doc.toJson());
+    jsonFile.close();
+
+    // Remove old .spm and create new one
+    QFile::remove(_spmFilePath);
+    QProcess zip;
+    zip.start("zip", QStringList() << "-j" << _spmFilePath << jsonPath);
+    if (!zip.waitForFinished(10000))
+        return false;
+    return zip.exitCode() == 0;
 }

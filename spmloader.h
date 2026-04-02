@@ -26,6 +26,8 @@ public:
     explicit SpmLoader(QObject *parent = nullptr);
 
     bool load(const QString &spmFilePath);
+    bool save();
+    void updateChainMachineSettings(int index, const QJsonObject &settings);
     QStringList typeNames() const;
     int count() const;
     AlgoTypeEntry typeAt(int index) const;
@@ -33,6 +35,7 @@ public:
 
 private:
     QList<AlgoTypeEntry> _types;
+    QString _spmFilePath;
 };
 
 #endif // SPMLOADER_H

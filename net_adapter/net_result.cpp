@@ -135,7 +135,7 @@ void net_result::setValue(NET_RESULTS _i, SaveImgResult v_)
 
 void net_result::getValue(NET_RESULTS _i, QByteArray & r_) const
 {
-    if (hasContent(_i, NET_RESULTS::NET_RES_READ_FEED_MSG)  || hasContent(_i, NET_RESULTS::NET_RES_READ_BOW_MSG) || hasContent(_i, NET_RESULTS::NET_RES_TCP_DATA))
+    if (hasContent(_i, NET_RESULTS::NET_RES_READ_FEED_MSG) || hasContent(_i, NET_RESULTS::NET_RES_TCP_DATA))
     {
         r_ = _arrRes;
     }

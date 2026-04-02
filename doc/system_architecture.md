@@ -12,7 +12,7 @@ The Grainbuds system is an automated grain stick (棒) quality inspection system
 | **Left Chain**   | ChainLeft PLC  | Carries sticks past Camera L for inspection and sorting   |
 | **Right Chain**  | ChainRight PLC | Carries sticks past Camera R for inspection and sorting   |
 
-The application acts as **Modbus TCP master** to all 3 PLCs simultaneously (3 independent `QModbusTcpClient` instances). Algorithm inspection results are written to the **chain PLCs**, while process parameters are written to the **BlindGrab PLC**.
+The application acts as **Modbus TCP master** to all 3 PLCs simultaneously (3 independent `QModbusTcpClient` instances). Algorithm inspection results are written to the **chain PLCs**. The **BlindGrab PLC** communication is bidirectional: the app writes process parameters on product type change, and a background worker continuously reads chain machine settings to detect changes — recording them to the `.spm` configuration file.
 
 Each chain machine has its own camera and runs its own independent inspection pipeline. The two inspection pipelines share a single MainWindow GUI for display and control.
 
@@ -170,7 +170,7 @@ When both the AM result and AC result are available for a stick (both `_amlvlLis
 - Constructed with `CameraSource` enum: `CAM_LEFT (0)` or `CAM_RIGHT (1)`.
 - Owns two `algoAdapter` instances (`algo_ac` for FLD, `algo_am` for BLD), each on its own thread.
 - Owns a `net_module` for Modbus TCP communication with **its chain PLC** (ChainLeft or ChainRight). Algorithm results, heartbeat, and alarms are sent to the chain PLC.
-- A separate `net_module` instance communicates with the **BlindGrab PLC** for process parameters and feed/grab count reading.
+- A separate `net_module` instance communicates with the **BlindGrab PLC**. The app writes process parameters on product type change, and a **10-second background polling timer** continuously reads chain machine settings (slaveAddr, contDefCnt, camOffsetCnt) to detect external changes. When changes are detected, they are recorded to the `.spm` file.
 - Manages image queues (`_amImgList`, `_acImgList`) and result queues (`_amlvlList`, `_aclvlList`).
 - Handles camera initialization, trigger management, exposure adjustment, and alarm detection.
 
@@ -178,9 +178,9 @@ When both the AM result and AC result are available for a stick (both `_amlvlLis
 - **algoadapter.cpp / .h** — Wraps the algorithm libraries (FLD/BLD). Each adapter runs `callAlgo()` on its own thread and emits `resultReady` with a `GrainBudsResult`.
 - **net_adapter/** — Network modules:
   - `net_modbus` — Modbus TCP client for PLC communication. **3 instances** are created:
-    - **ChainLeft**: sends algo results, heartbeat, alarms; reads commands and bow data from ChainLeft PLC.
-    - **ChainRight**: sends algo results, heartbeat, alarms; reads commands and bow data from ChainRight PLC.
-    - **BlindGrab**: writes process parameters; reads feed/grab/thin counts from BlindGrab PLC.
+    - **ChainLeft**: sends algo results, heartbeat, alarms; reads commands from ChainLeft PLC.
+    - **ChainRight**: sends algo results, heartbeat, alarms; reads commands from ChainRight PLC.
+    - **BlindGrab**: writes process parameters on product type change; reads chain machine settings every 10 seconds to detect PLC-side changes.
   - `net_udp` — UDP for device discovery (shared, discovers all 3 PLCs).
   - `net_ftpuploader` — FTP upload for saving images.
 
@@ -193,6 +193,7 @@ When both the AM result and AC result are available for a stick (both `_amlvlLis
 ### 4.5 Configuration & Utilities
 - **grainbuds.ini** — Application settings (camera config, network, save options).
 - **algo.ini** — Algorithm parameters.
+- **`.spm` file** — Product type configuration package (zip archive containing JSON). Stores algo parameters and chain machine settings per product type. Updated by the BlindGrab background worker when PLC settings change.
 - **venus_common/** — Shared utilities: singleton, AES encryption, global settings, object factory.
 - **GrainBudsSetting** — Singleton that provides runtime access to all INI settings.
 
@@ -206,9 +207,9 @@ When both the AM result and AC result are available for a stick (both `_amlvlLis
 | Interface                  | Protocol      | Direction        | Purpose                                   |
 |----------------------------|---------------|------------------|-------------------------------------------|
 | Camera → App               | GX SDK (USB3) | Camera → Controller | Raw frame capture via hardware callback  |
-| App ↔ ChainLeft PLC       | Modbus TCP    | Bidirectional    | Send algo results, heartbeat, alarms; read commands, bow data |
-| App ↔ ChainRight PLC      | Modbus TCP    | Bidirectional    | Send algo results, heartbeat, alarms; read commands, bow data |
-| App ↔ BlindGrab PLC       | Modbus TCP    | Bidirectional    | Write process parameters; read feed/grab/thin counts |
+| App ↔ ChainLeft PLC       | Modbus TCP    | Bidirectional    | Send algo results, heartbeat, alarms; read commands |
+| App ↔ ChainRight PLC      | Modbus TCP    | Bidirectional    | Send algo results, heartbeat, alarms; read commands |
+| App ↔ BlindGrab PLC       | Modbus TCP    | Bidirectional    | Write process params on product change; read chain machine settings (10s poll) |
 | App → FTP Server           | FTP           | App → Server     | Upload defect images for archival          |
 
 All 3 Modbus connections are independent master instances with their own `QModbusTcpClient`, IP, port, and slave address.
@@ -238,7 +239,7 @@ All 3 Modbus connections are independent master instances with their own `QModbu
 ├─────────────────────────────────────────────────────────────┤
 │  BlindGrab Thread                                           │
 │  └─ Modbus TCP BlindGrab (net_module) → own thread          │
-│      └─ Process params ↔ BlindGrab PLC                      │
+│      └─ Write process params / Read chain settings (10s)    │
 ├─────────────────────────────────────────────────────────────┤
 │  Background Threads (shared)                                │
 │  ├─ FTP Uploader                                            │
@@ -363,9 +364,14 @@ Both results ready → combine: worse quality + direction → final level (0-6)
         ├──► FTP/HTTP (upload images and telemetry if configured)
         └──► Log (stick level + algo details)
 
-
 BlindGrab data flow (parallel, independent):
 
-BlindGrab PLC ──► App reads feed/grab/thin counts
-App ──► BlindGrab PLC writes process parameters
+1. User changes product type via combobox:
+   App ──► BlindGrab PLC writes chain machine settings (slaveAddr, contDefCnt, camOffsetCnt)
+
+2. Background worker (10-second polling):
+   App reads chain machine settings from BlindGrab PLC
+   If values differ from current .spm entry:
+     - If values match a different known product type → switch combobox (triggers full product switch)
+     - If values don't match any known type → update current entry in .spm and save
 ```

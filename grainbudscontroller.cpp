@@ -101,7 +101,7 @@ void GrainBudsController::reset()
 void GrainBudsController::resetStatus()
 {
     _waitTrigSync = true;
-    _stickNo = 0;//SP_GRAINBUDS_CAM_OFFSET_CNT + SP_GRAINBUDS_BOW_OFFSET_CNT;
+    _stickNo = 0;
     _isLastResult = false;
     _lastResult = 0;
     _lasQueryTrigCnt = -1;
@@ -130,17 +130,14 @@ void GrainBudsController::resetStatus()
     _lineId = SP_GRAINBUDS_LINE_ID;
 
     _contDefCnt = 0;
-    //复位棒子个数，清空算法队列和弓弯队列,并给
+    //复位棒子个数，清空算法队列
     _totalResultCnt = SP_GRAINBUDS_CAM_OFFSET_CNT;
     _algoResList.clear();
 //    ZWCnt = 0;
-    _bowResList.clear();
     for(int i = 0; i < SP_GRAINBUDS_CAM_OFFSET_CNT; i ++)
     {
         _algoResList.append(0);
     }
-    for(int i = 0; i < SP_GRAINBUDS_BOW_OFFSET_CNT + SP_GRAINBUDS_CAM_OFFSET_CNT; i++)
-        _bowResList.append(0);
     _contResMate = 0;
 
     //清除之前保存的亮度
@@ -164,11 +161,6 @@ void GrainBudsController::init()
     //clear all result
     _amlvlList.clear();
     _aclvlList.clear();
-
-    if(_lastReadBowTime.isNull())
-    {
-        _lastReadBowTime = QDateTime::currentDateTime();
-    }
 
     resetQueue();
 
@@ -570,13 +562,6 @@ void GrainBudsController::closeImgBuffer(bool open)
 
 void GrainBudsController::HandleRemoteAction(QJsonObject settings)
 {
-    if (settings.contains("algobowsetting"))
-    {
-        QJsonObject algobowsetting = settings["algobowsetting"].toObject();
-        bool isTrain = algobowsetting["isTrain"].toBool();
-        int trainCnt = algobowsetting["trainCnt"].toInt();
-        SP_LOG_INFO("handle algo bow setting: " + QString("isTrain:%1, trainCnt:%2").arg(isTrain).arg(trainCnt));
-    }
     emit RemoteAction(settings);
 }
 
@@ -705,8 +690,6 @@ void GrainBudsController::getPlcCmd()
     writeHeartBeat();
     net_parameter netp(NET_ACTIONS::READ_FRONT_CMD, CALLER::PROC_CTL);
     emit executeModbusDate(netp);
-    net_parameter netp1(NET_ACTIONS::READ_BOW_MSG, CALLER::PROC_CTL);
-    emit executeModbusDate(netp1);
 
     QDateTime curTime = QDateTime::currentDateTime();
     qint64 intvTime = _lastModbusResponseTime.secsTo(curTime);
@@ -848,7 +831,7 @@ void GrainBudsController::handleNetwork(const net_result & r_)
     else if(r_.hasContent(NET_RESULTS::NET_RES_READ_FEED_MSG))
     {
         QByteArray arr;
-        int feedCnt,grabCnt,bowCnt,thinCnt;
+        int feedCnt,grabCnt;
         r_.getValue(NET_RESULTS::NET_RES_READ_FEED_MSG,arr);
         //上料数＝当前上料数－上次上料数，这次的上料数就是下次的上料数
         int sno = ((static_cast<uchar>(arr[0]) << 24) & 0xff000000) | ((static_cast<uchar>(arr[1]) << 16) & 0xff0000) | ((static_cast<uchar>(arr[2]) << 8) & 0xff00) | static_cast<uchar>(arr[3]);
@@ -860,84 +843,7 @@ void GrainBudsController::handleNetwork(const net_result & r_)
         grabCnt = gCnt - _grabCnt;
         _grabCnt = gCnt;
 
-        //弓弯数＝当前弓弯数－上次弓弯数，这次的弓弯数就是下次的弓弯数
-        uint16_t bCnt = ((static_cast<uchar>(arr[44]) << 8) & 0xff00) | static_cast<uchar>(arr[45]);
-        bowCnt = bCnt - _bowCnt;
-        _bowCnt = bCnt;
-        //薄料数＝当前薄料数－上次薄料数，这次的薄料数就是下次的薄料数
-        uint16_t tCnt = ((static_cast<uchar>(arr[46]) << 8) & 0xff00) | static_cast<uchar>(arr[47]);
-        thinCnt = tCnt - _thinCnt;
-        _thinCnt = tCnt;
 
-
-    }
-    else if(r_.hasContent(NET_RESULTS::NET_RES_READ_BOW_MSG))
-    {
-        QByteArray arr;
-        r_.getValue(NET_RESULTS::NET_RES_READ_BOW_MSG,arr);
-        int bowCnt = 0;
-        int lvl = - 5;
-        int k = 0;
-        if(arr[2] & 0x80)//1:有弓弯
-        {
-            SP_LOG_INFO(tr("recv bow data: ") + arr.toHex());
-            bowCnt = (arr[2] & 0x7f);
-            int bowResult = -1;
-            SP_LOG_INFO("read bow cnt is:" + QString::number(bowCnt));
-            for(int i = 0; i < bowCnt; i++)
-            {
-                _stickNo++;
-                if(i < 8)
-                {
-                    bowResult = (arr[1] & (1 << i)) >> i;
-                    if(bowResult > 0)
-                    {
-                        SP_LOG_INFO("stick " + QString::number(_stickNo + SP_GRAINBUDS_CAM_OFFSET_CNT + SP_GRAINBUDS_BOW_OFFSET_CNT) + " is bow");
-                    }
-                    else
-                        SP_LOG_INFO("stick " + QString::number(_stickNo + SP_GRAINBUDS_CAM_OFFSET_CNT + SP_GRAINBUDS_BOW_OFFSET_CNT) + " is not bow");
-                    _bowResList.append(bowResult * 10);
-                }
-                else if( i < 16)
-                {
-                    k = i -8;
-                    bowResult = (arr[0] & (1 << k)) >> k;
-                    if(bowResult > 0)
-                    {
-                        SP_LOG_INFO("stick " + QString::number(_stickNo + SP_GRAINBUDS_CAM_OFFSET_CNT + SP_GRAINBUDS_BOW_OFFSET_CNT) + " is bow");
-                    }
-                    else
-                        SP_LOG_INFO("stick " + QString::number(_stickNo + SP_GRAINBUDS_CAM_OFFSET_CNT + SP_GRAINBUDS_BOW_OFFSET_CNT) + " is not bow");
-                    _bowResList.append(bowResult * 10);
-                }
-                else
-                {
-                    k = i - 16;
-                    bowResult = (arr[3] & (1 << k)) >> k;
-                    if(bowResult > 0)
-                    {
-                        SP_LOG_INFO("stick " + QString::number(_stickNo + SP_GRAINBUDS_CAM_OFFSET_CNT + SP_GRAINBUDS_BOW_OFFSET_CNT) + " is bow");
-                    }
-                    else
-                        SP_LOG_INFO("stick " + QString::number(_stickNo + SP_GRAINBUDS_CAM_OFFSET_CNT + SP_GRAINBUDS_BOW_OFFSET_CNT) + " is not bow");
-                    _bowResList.append(bowResult * 10);
-                }
-                if(!_algoResList.isEmpty() && !_bowResList.isEmpty())
-                {
-                    lvl = _algoResList.takeFirst() + _bowResList.takeFirst();
-                    SP_LOG_INFO(QString("upload stickno is:%0,lvl is:%1").arg(_stickNo).arg(QString::number(lvl)));
-                }
-            }
-            //清空弓弯寄存器
-            net_parameter netp(NET_ACTIONS::CLEAR_BOW_MSG, CALLER::PROC_CTL);
-            emit executeModbusDate(netp);
-
-            _lastReadBowTime = QDateTime::currentDateTime();
-        }
-    }
-    else if(r_.hasContent(NET_RESULTS::NET_RES_CLEAR_BOW_MSG))
-    {
-        SP_LOG_DEBUG("清除弓弯成功");
     }
     else if(r_.hasContent(NET_RESULTS::NET_RES_FRONT_STATUS))
     {
