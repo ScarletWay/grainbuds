@@ -1,0 +1,462 @@
+# GrainBuds PLC Communication Protocol
+
+## Overview
+
+The GrainBuds application communicates with **3 PLCs** via **Modbus TCP**, acting as the Modbus master for each connection. The system uses Qt's `QModbusTcpClient` to maintain 3 independent Modbus master instances:
+
+| PLC Instance   | Physical Unit      | Primary Data Direction                   |
+|----------------|--------------------|------------------------------------------|
+| **ChainLeft**  | Left chain machine | App → PLC: algo results, heartbeat, alarms. |
+| **ChainRight** | Right chain machine| App → PLC: algo results, heartbeat, alarms. |
+| **BlindGrab**  | Blind grab machine | App → PLC: process parameters. PLC → App: feed/grab/thin counts. |
+
+The BlindGrab machine places sticks onto both the Left and Right chains. The chain PLCs receive stick quality inspection results, while the BlindGrab PLC receives process parameters from the application.
+
+---
+
+## 1. Connection Configuration
+
+All 3 PLC connections are configured in `grainbuds.ini`:
+
+### ChainLeft PLC
+
+| Parameter  | Key              | Default Value    |
+|------------|------------------|------------------|
+| PLC IP     | `chainLeftIp`    | `192.168.50.18`  |
+| PLC Port   | `chainLeftPort`  | `502`            |
+| Slave Addr | `chainLeftAddr`  | `2`              |
+| Timeout    | (hardcoded)      | `100 ms`         |
+| Retries    | (hardcoded)      | `0`              |
+
+### ChainRight PLC
+
+| Parameter  | Key              | Default Value    |
+|------------|------------------|------------------|
+| PLC IP     | `chainRightIp`   | `192.168.50.19`  |
+| PLC Port   | `chainRightPort` | `502`            |
+| Slave Addr | `chainRightAddr` | `3`              |
+| Timeout    | (hardcoded)      | `100 ms`         |
+| Retries    | (hardcoded)      | `0`              |
+
+### BlindGrab PLC
+
+| Parameter  | Key              | Default Value    |
+|------------|------------------|------------------|
+| PLC IP     | `blindGrabIp`    | `192.168.50.20`  |
+| PLC Port   | `blindGrabPort`  | `502`            |
+| Slave Addr | `blindGrabAddr`  | `1`              |
+| Timeout    | (hardcoded)      | `100 ms`         |
+| Retries    | (hardcoded)      | `0`              |
+
+Settings are read via `GrainBudsSetting` singleton.
+
+### Connection Establishment (per PLC)
+
+Each of the 3 Modbus master instances follows the same connection lifecycle:
+
+1. On startup, each `GrainBudsController` creates its own `net_module(MODBUS)` instance. A shared UDP discovery module broadcasts to find all 3 PLCs.
+2. A **500ms timer** (`_findAllDevTimer`) periodically calls `findDevs()` which broadcasts UDP discovery requests.
+3. When a PLC is found matching its configured IP and slave address, a `PLC_FINDED` action is sent to the corresponding Modbus module.
+4. In `net_Modbus::execute(PLC_FINDED)`: a new `QModbusTcpClient` is created, configured with that PLC's IP/port, and `connectToServer()` is triggered via a **500ms reconnect timer**.
+5. On successful connection (`ConnectedState`), the reconnect timer stops and a `connectState(true)` signal is emitted.
+6. The controller's `plcConnectState(true)` handler starts the **150ms polling timer** (`_getCmdTimer`).
+
+---
+
+## 2. Register Address Map
+
+Defined in `net_parameter.h` as `enum REG_ADDR`.
+
+### 2.1 Chain PLC Registers (ChainLeft & ChainRight)
+
+Both chain PLCs use the same register layout. Each chain controller talks to its own PLC independently.
+
+| Register Name       | Address  | R/W    | Data Type         | Description                          |
+|---------------------|----------|--------|-------------------|--------------------------------------|
+| `STATUS_REG`        | 65       | Read   | Holding Register  | Chain machine status (16-bit). b[0] = `1` means the chain machine has finished resetting. |
+| `RESET_REG`         | 67       | R/W    | Holding Register  | Controller reset request (16-bit). b[4] = `1` means the application needs to reset the controller status; after reset is complete, the application sets b[4] back to `0`. |
+| `RESULT_REG`        | 68       | Write  | Holding Register  | Stick quality result (16-bit)        |
+
+### 2.2 BlindGrab PLC Registers
+
+The BlindGrab PLC register range stores process parameters for the grab machine.
+
+| Register Name          | Address Range       | R/W   | Data Type         | Description                          |
+|------------------------|---------------------|-------|-------------------|--------------------------------------|
+| `BLINDGRAB_PARAM_REG`  | 0x4000 – 0x40F8     | Write | Holding Registers | Process parameters (feeding speed, grabbing intervals, thresholds, etc.) |
+
+---
+
+## 3. Stick Quality Result Protocol
+
+Written to `RESULT_REG` (address 68). The result is a single 16-bit holding register:
+
+### Register Bit Layout
+
+| Bits    | Field          | Description                                    |
+|---------|----------------|------------------------------------------------|
+| b[15]   | New Result     | `1` = new result available (新结果)              |
+| b[14:12]| Result Count   | Number of camera results, fixed to `1`         |
+| b[11:0] | Camera Result  | 12-bit camera quality result (see table below) |
+
+### Camera Result Encoding (b[11:0])
+
+The lower 12 bits encode both **quality level** and **stick head direction**:
+
+| Code | Quality        | Head Direction |
+|------|----------------|----------------|
+| 6    | Good           | Left           |
+| 5    | Good           | Right          |
+| 4    | Second Quality | Left           |
+| 3    | Second Quality | Right          |
+| 2    | Bad            | Left           |
+| 1    | Bad            | Right          |
+| 0    | No Stick       | N/A            |
+
+**Encoding rule:** `code = quality_rank * 2 - (headLeft ? 0 : 1)`
+
+Where `quality_rank`: 3 = good, 2 = second, 1 = bad, 0 = no stick.
+
+**Modbus data format:** 1 holding register (16 bits) written to address 68:
+- b[15]: `1` (new result flag)
+- b[14:12]: `001` (result count = 1)
+- b[11:0]: result code (0–6)
+
+Example: Good quality, head left (code 6) → `0x9006` (`1 001 0000 0000 0110`)
+
+---
+
+## 4. Complete Data Flow: Algorithm → PLC
+
+### Step 1: Camera Trigger & Image Dispatch
+
+Camera frames arrive at `GrainBudsController::handleNewImage()`. Frames alternate between AM (backlight) and AC (color) algorithms:
+
+```
+Frame N   → AM algo (algoAdapter on talgo_am thread)
+Frame N+1 → AC algo (algoAdapter on talgo_ac thread)
+```
+
+Each algo runs on its own `QThread` via signal-slot:
+- `emit callam(frame)` → `algoAdapter::callAlgo()` on AM thread
+- `emit callac(frame)` → `algoAdapter::callAlgo()` on AC thread
+
+### Step 2: Algorithm Result Collection
+
+When each algorithm finishes, it emits `resultReady(GrainBudsResult)` back to the controller's `getAlgoResult()` slot.
+
+`GrainBudsResult` contains:
+- `type`: `AM` or `AC`
+- `level`: quality code (0–6 or negative for error)
+- `defect`: defect classification
+- `length`, `width`: measurements
+- `res`: feature data struct (`RES`)
+
+The controller accumulates results in two queues:
+- `_amlvlList` — AM (backlight) results
+- `_aclvlList` — AC (color) results
+
+### Step 3: Result Combination Logic
+
+When both `_amlvlList` and `_aclvlList` are non-empty, the controller combines them:
+
+```cpp
+// In GrainBudsController::getAlgoResult()
+
+GrainBudsResult amRes = _amlvlList.takeFirst();
+GrainBudsResult acRes = _aclvlList.takeFirst();
+int lvl_am = amRes.level;
+int lvl_ac = acRes.level;
+
+// 1. Handle error conditions (negative level = light off, etc.)
+if (lvl_am < 0)  lvl_am = CAM_ERR_LVL;  // -1
+if (lvl_ac < 0 || (lvl_ac > 0 && (acRes.res.stat & 0x8)))
+    lvl_ac = CAM_ERR_LVL;
+
+// 2. If either camera errored, use default level from config
+if (lvl_am == CAM_ERR_LVL || lvl_ac == CAM_ERR_LVL) {
+    lvl = SP_GRAINBUDS_DEFAULT_ALGO_LVL;  // from grainbuds.ini (default: 0)
+}
+else {
+    // 3. Extract quality rank: 0→0, {1,2}→1(bad), {3,4}→2(second), {5,6}→3(good)
+    int q_am = (lvl_am <= 0) ? 0 : (lvl_am - 1) / 2 + 1;
+    int q_ac = (lvl_ac <= 0) ? 0 : (lvl_ac - 1) / 2 + 1;
+
+    // 4. Determine head direction from a non-zero result
+    bool headLeft = true;
+    if (lvl_am > 0) headLeft = (lvl_am % 2 == 0);
+    else if (lvl_ac > 0) headLeft = (lvl_ac % 2 == 0);
+
+    // 5. Take worse quality (lower rank); if one is 0, use the other
+    int q;
+    if (q_am == 0) q = q_ac;
+    else if (q_ac == 0) q = q_am;
+    else q = std::min(q_am, q_ac);
+
+    // 6. Encode back to protocol
+    lvl = q * 2 - (headLeft ? 0 : 1);
+}
+```
+
+### Step 4: Send Result to Chain PLC Modbus Module
+
+The result is sent to the **chain PLC** (ChainLeft or ChainRight) corresponding to this controller:
+
+```cpp
+// Still in GrainBudsController::getAlgoResult()
+net_parameter netp(NET_ACTIONS::RESULT, CALLER::PROC_CTL);
+netp.setValue(NET_PARAS::ALGO_RESULT, lvl);
+emit executeModbusDate(netp);        // signal → chain PLC's net_module::execute()
+```
+
+Note: Each `GrainBudsController` (Left/Right) has its own `_netModbus` instance connected to the corresponding chain PLC. Algo results are **never** sent to the BlindGrab PLC.
+
+### Step 5: net_module Routes to Worker Thread
+
+```cpp
+// net_module::execute()
+void net_module::execute(const net_parameter & p_) {
+    emit execNet(p_);  // cross-thread signal → net_Modbus::execute()
+}
+```
+
+The Modbus adapter runs on a `QThread` at `TimeCriticalPriority`.
+
+### Step 6: Modbus Write Execution
+
+```cpp
+// net_Modbus::execute(), case RESULT:
+int algoRes;
+p.getValue(NET_PARAS::ALGO_RESULT, algoRes);
+uint16_t regVal = 0x9000 | (algoRes & 0x0FFF);  // b[15]=1, b[14:12]=001, b[11:0]=result
+writeHoldingRegister(RESULT_REG, regVal);         // register 68
+```
+
+### Step 7: Low-Level Register Write
+
+```cpp
+// net_Modbus::writeHoldingRegister()
+void net_Modbus::writeHoldingRegister(int startAddress, QByteArray & data_) {
+    QString hexStr = data_.toHex().data();
+    int cnt = data_.count() / 2;   // = 1 register (2 bytes)
+    QModbusDataUnit unit(QModbusDataUnit::HoldingRegisters, startAddress, cnt);
+
+    for (int i = 0; i < cnt; i++) {
+        QString str = hexStr.mid(4 * i, 4);
+        uint16_t val = str.toInt(&ok, 16);
+        unit.setValue(i, val);
+    }
+
+    _modbusDevice->sendWriteRequest(unit, _slaveID);
+    // On success: emits result(NET_RES_RESULT) back to controller
+}
+```
+
+### Step 8: Write Confirmation
+
+The reply lambda checks for errors and emits a `net_result` signal:
+- On success: `res.setValue(NET_RES_RESULT, val)` → controller logs "写结果成功"
+- On error: `res.setValue(NET_RES_WRITE_TIMEOUT, _lastRegAddr)` → controller logs timeout
+
+---
+
+## 5. Command Queue System
+
+`net_Modbus` maintains an internal queue (`_netList`) to serialize Modbus requests:
+
+1. If `_netList` is empty (no pending request), execute immediately.
+2. Otherwise, append to `_netList` and wait.
+3. After each read/write reply, `handleNextData()` removes the completed request and executes the next one:
+
+```cpp
+void net_Modbus::handleNextData(bool isSuccess_) {
+    if (isSuccess_ && !_netList.isEmpty())
+        _netList.removeFirst();
+    if (!_netList.isEmpty()) {
+        net_parameter p = _netList.first();
+        p.setCallerKey(DIRECT_EXEC);   // bypass queue check
+        execute(p);
+    }
+}
+```
+
+This ensures only one Modbus transaction is in-flight at a time.
+
+---
+
+## 6. Periodic Communication Cycle
+
+Each controller runs its own independent **150ms timer** for its chain PLC. The BlindGrab PLC communication runs on a separate cycle.
+
+### 6.1 Chain PLC Polling (per ChainLeft / ChainRight)
+
+A **150ms timer** in `GrainBudsController::getPlcCmd()` performs:
+
+#### 6.1.1 Read Status (every cycle)
+
+Read from `STATUS_REG` (65) as 1 holding register (16-bit):
+
+| Bit  | Field             | Description                                           |
+|------|-------------------|-------------------------------------------------------|
+| b[0] | Reset finished    | `1` = chain machine has finished resetting            |
+
+#### 6.1.2 Read / Write Reset Register (every cycle)
+
+Read/write `RESET_REG` (67) as 1 holding register (16-bit):
+
+| Bit  | Field             | Description                                           |
+|------|-------------------|-------------------------------------------------------|
+| b[4] | Reset request     | `1` = application needs to reset the controller status. After the reset is complete, the application sets this bit back to `0`. |
+
+#### 6.1.3 Connection Watchdog
+
+If no Modbus response for >10 seconds:
+```cpp
+qint64 intvTime = _lastModbusResponseTime.secsTo(curTime);
+if (intvTime > 10) {
+    plcConnectState(false);  // stop polling, start device discovery
+}
+```
+
+### 6.2 BlindGrab PLC Polling
+
+The BlindGrab Modbus master instance communicates with the blind grab machine on its own cycle:
+
+#### 6.2.1 Write Process Parameters
+
+Process parameters (e.g., grabbing speed, feeding intervals, threshold adjustments) are written to the BlindGrab PLC register range `0x4000` – `0x40F8` as needed to coordinate the feeding of sticks onto both chain machines.
+
+---
+
+## 7. Reset Handshake via Registers 65 & 67
+
+The chain PLC and application coordinate resets through two registers:
+
+1. **Register 65 (STATUS_REG)** – read by the application:
+   - b[0] = `1`: the chain machine has finished resetting and is ready.
+
+2. **Register 67 (RESET_REG)** – read/written by the application:
+   - b[4] = `1`: signals that the application needs to reset the controller status (e.g., reload settings, reinitialize algo parameters, clear result queues).
+   - After the application completes the reset, it writes b[4] = `0` to acknowledge completion.
+
+---
+
+## 8. Threading Architecture
+
+With 3 PLC instances, the Modbus threads are tripled:
+
+```
+┌───────────────────────────┐
+│    Main Thread             │  GUI, MainWindow
+└───────────────────────────┘
+
+── Left Chain Pipeline ──────────────────────────────────
+┌───────────────────────────┐
+│  Controller Thread (Left)  │  GrainBudsController(CAM_LEFT)
+│                            │  - Camera callbacks, result combination
+│                            │  - ChainLeft PLC polling (150ms)
+└───────────────────────────┘
+┌───────────────────────────┐
+│  Modbus Thread (ChainLeft) │  net_module → net_Modbus
+│  (TimeCritical)            │  - Algo results → ChainLeft PLC
+│                            │  - Heartbeat, alarms, commands
+└───────────────────────────┘
+┌───────────────────────────┐
+│  AM Algo Thread (Left)     │  algoAdapter (BLD)
+└───────────────────────────┘
+┌───────────────────────────┐
+│  AC Algo Thread (Left)     │  algoAdapter (FLD)
+└───────────────────────────┘
+
+── Right Chain Pipeline ─────────────────────────────────
+┌───────────────────────────┐
+│  Controller Thread (Right)│  GrainBudsController(CAM_RIGHT)
+│                            │  - Camera callbacks, result combination
+│                            │  - ChainRight PLC polling (150ms)
+└───────────────────────────┘
+┌───────────────────────────┐
+│  Modbus Thread (ChainRight)│  net_module → net_Modbus
+│  (TimeCritical)            │  - Algo results → ChainRight PLC
+│                            │  - Heartbeat, alarms, commands
+└───────────────────────────┘
+┌───────────────────────────┐
+│  AM Algo Thread (Right)    │  algoAdapter (BLD)
+└───────────────────────────┘
+┌───────────────────────────┐
+│  AC Algo Thread (Right)    │  algoAdapter (FLD)
+└───────────────────────────┘
+
+── BlindGrab Pipeline ───────────────────────────────────
+┌───────────────────────────┐
+│  Modbus Thread (BlindGrab) │  net_module → net_Modbus
+│  (TimeCritical)            │  - Process params → BlindGrab PLC
+│                            │  - Feed/grab counts ← BlindGrab PLC
+└───────────────────────────┘
+
+── Shared ───────────────────────────────────────────────
+┌───────────────────────────┐
+│  UDP Thread                │  net_module → net_udp
+│  (TimeCritical)            │  - Discovery for all 3 PLCs
+└───────────────────────────┘
+┌───────────────────────────┐
+│  FTP Thread                │  net_module → net_ftpuploader
+│  (IdlePriority)            │  - Image upload
+└───────────────────────────┘
+```
+
+All cross-thread communication uses Qt signal-slot with `QueuedConnection` (automatic for cross-thread connections).
+
+---
+
+## 9. Reset Sequence
+
+When the application reads register 67 and finds b[4] = `1`:
+
+1. Controller sets `_algoResetFinish = false`
+2. Emits `RESET_SYSTEM` message to UI
+3. If no algo computation in progress → immediate reset
+4. Otherwise sets `_resetFinish = false`, waits for algo queues to drain
+5. `reset()` performs:
+   - Reloads INI settings
+   - Reinitializes algo parameters from NAS
+   - Clears all result queues (`_amlvlList`, `_aclvlList`, `_algoResList`)
+   - Writes b[4] = `0` in `RESET_REG` (67) to signal reset completion
+
+---
+
+## 10. Command Summary
+
+All Modbus commands (actions) the application uses to communicate with PLCs:
+
+### 10.1 Chain PLC Commands (ChainLeft / ChainRight)
+
+| #  | Action              | Direction | Register            | Description                     |
+|----|---------------------|-----------|---------------------|---------------------------------|
+| 1  | `PLC_FINDED`        | —         | —                   | Reconnect to discovered PLC     |
+| 2  | `STATUS`            | Read      | `STATUS_REG` (65)   | Read chain machine status (b[0] = reset finished) |
+| 3  | `RESET`             | R/W       | `RESET_REG` (67)    | Read reset request (b[4]); write b[4] = `0` when done |
+| 4  | `RESULT`            | Write     | `RESULT_REG` (68)   | Write algo result (16-bit)      |
+
+### 10.2 BlindGrab PLC Commands
+
+| #  | Action                   | Direction | Register                    | Description                     |
+|----|--------------------------|-----------|-----------------------------|---------------------------------|
+| 1  | `PLC_FINDED`             | —         | —                           | Reconnect to discovered PLC     |
+| 2  | `WRITE_BLINDGRAB_PARAM`  | Write     | 0x4000 – 0x40F8             | Write process parameters        |
+
+---
+
+## 11. Key Source Files
+
+| File                            | Role                                                   |
+|---------------------------------|--------------------------------------------------------|
+| `grainbudscontroller.cpp/.h`    | Main controller: result combination, PLC polling, alarms |
+| `net_adapter/net_modbus.cpp/.h` | Modbus TCP adapter: register R/W, command queue         |
+| `net_adapter/net_module.cpp/.h` | Thread wrapper: routes signals to worker adapter        |
+| `net_adapter/net_parameter.h`   | Actions, parameter enums, register addresses            |
+| `net_adapter/net_result.h`      | Result enums (bitmask flags)                            |
+| `algoadapter.cpp/.h`            | Algorithm wrapper: calls BLD/FLD algo on worker thread  |
+| `algoresult.h`                  | GrainBudsResult struct definition                       |
+| `grainbudsalgoresults.h`        | Result aggregation and serialization                    |
+| `grainbudssetting.cpp/.h`       | INI config reader (PLC IP, port, slave addr, etc.)      |
+| `grainbuds.ini`                 | Runtime configuration file                              |

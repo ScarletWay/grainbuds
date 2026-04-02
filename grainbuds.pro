@@ -47,7 +47,8 @@ SOURCES += main.cpp\
     spdiroperation.cpp \
     licensetimeguard.cpp \
     licensemanager.cpp \
-    licensedialog.cpp
+    licensedialog.cpp \
+    spmloader.cpp
 
 HEADERS  += mainwindow.h \
     unistdclose.h \
@@ -89,7 +90,8 @@ HEADERS  += mainwindow.h \
     spdiroperation.h \
     licensetimeguard.h \
     licensemanager.h \
-    licensedialog.h
+    licensedialog.h \
+    spmloader.h
 
 FORMS    += mainwindow.ui \
     licensedialog.ui

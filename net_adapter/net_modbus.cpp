@@ -346,6 +346,25 @@ void net_Modbus::reply_ReadHoldingRegister()
             emit result(res);
             break;
         }
+        case REG_ADDR::BLINDGRAB_READY_REG:
+        {
+            quint16 val = unit.value(0);
+            res.setValue(NET_RESULTS::NET_RES_FRONT_CMD, val);
+            emit result(res);
+            break;
+        }
+        case REG_ADDR::BLINDGRAB_PARAM_REG:
+        {
+            QByteArray arr;
+            for(uint16_t i = 0; i < unit.valueCount(); i++)
+            {
+                arr.append((unit.value(i) & 0xFF00) >> 8);
+                arr.append(unit.value(i) & 0xFF);
+            }
+            res.setValue(NET_RESULTS::NET_RES_READ_FEED_MSG, arr);
+            emit result(res);
+            break;
+        }
         default:
             break;
         }
@@ -773,6 +792,44 @@ void net_Modbus::execute(const net_parameter & p)
             modbus_write_coils(RESET_REG,1,vals);
             if(caller_key != DIRECT_EXEC)
                 _netList.append(p);
+        }
+        else
+            _netList.append(p);
+        break;
+    case NET_ACTIONS::WRITE_BLINDGRAB_PARAM:
+        if(_netList.isEmpty() || caller_key == DIRECT_EXEC)
+        {
+            _lastAction = p.action();
+            QByteArray data;
+            p.getValue(NET_PARAS::BLINDGRAB_DATA, data);
+            writeHoldingRegister(BLINDGRAB_PARAM_REG, data);
+            if(caller_key != DIRECT_EXEC)
+                _netList.append(p);
+            SP_LOG_INFO("写盲抓参数");
+        }
+        else
+            _netList.append(p);
+        break;
+    case NET_ACTIONS::READ_BLINDGRAB_READY:
+        if(_netList.isEmpty() || caller_key == DIRECT_EXEC)
+        {
+            _lastAction = p.action();
+            readHoldingRegister(BLINDGRAB_READY_REG, 1);
+            if(caller_key != DIRECT_EXEC)
+                _netList.append(p);
+            SP_LOG_DEBUG("读盲抓就绪");
+        }
+        else
+            _netList.append(p);
+        break;
+    case NET_ACTIONS::READ_BLINDGRAB_PARAM:
+        if(_netList.isEmpty() || caller_key == DIRECT_EXEC)
+        {
+            _lastAction = p.action();
+            readHoldingRegister(BLINDGRAB_PARAM_REG, 4);
+            if(caller_key != DIRECT_EXEC)
+                _netList.append(p);
+            SP_LOG_DEBUG("读盲抓参数");
         }
         else
             _netList.append(p);

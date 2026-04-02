@@ -103,6 +103,10 @@ connect(_algoTypeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
    - Update relevant settings (slaveAddr, contDefCnt, etc.) via `GrainBudsSetting`.
 5. Reinitialize algos:
    - Emit `algoInit()` to reinitialize both algo adapters.
+6. Reset controller status:
+   - Call `GrainBudsController::resetStatus()` on both controllers (left/right panels).
+   - This clears result queues (`_amlvlList`, `_aclvlList`), image queues (`_amImgList`, `_acImgList`), algo result list (`_algoResList`), bow result list (`_bowResList`), brightness history (`_amBriList`), and resets all related counters (`_stickNo`, trigger counts, defect counts, etc.).
+   - `resetStatus()` is a public slot extracted from the private `reset()` method, containing only the queue/counter cleanup — without NAS sync or `algoInit` emission.
 
 ### 5. Update `grainbuds.pro`
 Add `spmloader.h` and `spmloader.cpp` to HEADERS and SOURCES.

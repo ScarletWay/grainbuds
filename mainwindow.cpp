@@ -13,6 +13,8 @@
 #include "licensedialog.h"
 #include <QSettings>
 #include <QCloseEvent>
+#include <QJsonObject>
+#include <QComboBox>
 
 
 int MainWindow::_frontTrigCnt = 0;
@@ -129,6 +131,9 @@ MainWindow::MainWindow(LicenseTimeGuard *timeGuard, LicenseManager *licenseManag
         if (st == LicenseManager::Valid || st == LicenseManager::Forever) {
             initController(_panels[CAM_LEFT], CAM_LEFT);
             initController(_panels[CAM_RIGHT], CAM_RIGHT);
+            // Start time guard only after license is confirmed valid
+            if (_timeGuard)
+                _timeGuard->start();
         }
     }
 
@@ -154,6 +159,10 @@ MainWindow::MainWindow(LicenseTimeGuard *timeGuard, LicenseManager *licenseManag
 
     // fourth, init UI
     initUI();
+
+    // Initialize BlindGrab PLC and AlgoType combobox
+    initBlindGrabPlc();
+    initAlgoTypeCombobox();
 
     picData8bit = new char[SIZE];
 
@@ -213,10 +222,20 @@ void MainWindow::initController(CameraPanel & panel, CameraSource camSource)
     connect(panel.controller, &GrainBudsController::stickLevel, this, [this, src](int lvl) {
         handleSticklvl(src, lvl);
     });
+    connect(panel.controller, &GrainBudsController::plcOnlineChanged, this, [this, src](bool connected) {
+        QLabel *lbl = (src == CAM_LEFT) ? ui->lbl_plcStatus_left : ui->lbl_plcStatus_right;
+        lbl->setStyleSheet(connected ? "color: green;" : "color: red;");
+    });
     connect(this, &MainWindow::algoInit, panel.controller, &GrainBudsController::algoInit);
     connect(panel.controller, &GrainBudsController::newFrame, this, [this, src](GX_FRAME_CALLBACK_PARAM & pf) {
         handleShowImage(src, pf);
     });
+
+    // Only LEFT controller manages BlindGrab PLC - connect its param read signal
+    if (camSource == CAM_LEFT) {
+        connect(panel.controller, &GrainBudsController::blindGrabParamRead,
+                this, &MainWindow::handleBlindGrabParamRead);
+    }
 
     panel.tcontroller->start();
 }
@@ -343,8 +362,10 @@ void MainWindow::onLicenseActivated()
     }
     updateLicenseLabel();
 
-    // Start controllers now that license is valid
+    // Start controllers and time guard now that license is valid
     if (!_timeGuard || !_timeGuard->isTimeTampered()) {
+        if (_timeGuard)
+            _timeGuard->start();
         if (!_panels[CAM_LEFT].controller)
             initController(_panels[CAM_LEFT], CAM_LEFT);
         if (!_panels[CAM_RIGHT].controller)
@@ -609,5 +630,237 @@ void MainWindow::updateOutput()
         }
 
         panel.lblInputHour->setText(QString::number(int(IntCnt * 12 * 1.03+0.5)));
+    }
+}
+
+void MainWindow::initBlindGrabPlc()
+{
+    _blindGrabModbus = new net_module(NET_ADAPTER_TYPE::MODBUS, QThread::Priority::TimeCriticalPriority);
+    connect(_blindGrabModbus, &net_module::result, this, &MainWindow::handleBlindGrabResult);
+    connect(this, &MainWindow::executeBlindGrabData, _blindGrabModbus, &net_module::execute);
+    connect(_blindGrabModbus, &net_module::connectState, this, &MainWindow::blindGrabConnectState);
+
+    // Timer for polling BlindGrab PLC ready signal after param write
+    _blindGrabReadyTimer = new QTimer(this);
+    _blindGrabReadyTimer->setInterval(200);
+    connect(_blindGrabReadyTimer, &QTimer::timeout, this, &MainWindow::pollBlindGrabReady);
+}
+
+void MainWindow::initAlgoTypeCombobox()
+{
+    _spmLoader = new SpmLoader(this);
+
+    // Find .spm file in application directory
+    QString spmFile;
+    QDir appDir(QCoreApplication::applicationDirPath());
+    QStringList spmFiles = appDir.entryList(QStringList() << "*.spm", QDir::Files);
+    if (!spmFiles.isEmpty())
+        spmFile = appDir.absoluteFilePath(spmFiles.first());
+
+    if (!spmFile.isEmpty() && _spmLoader->load(spmFile)) {
+        // Populate combo box from spm file
+        ui->cmb_algoType->addItems(_spmLoader->typeNames());
+
+        // Select current algo type from settings
+        QString currentType = SP_GRAINBUDS_ALGOTYPE;
+        int idx = _spmLoader->typeNames().indexOf(currentType);
+        if (idx >= 0)
+            ui->cmb_algoType->setCurrentIndex(idx);
+
+        connect(ui->cmb_algoType, QOverload<int>::of(&QComboBox::currentIndexChanged),
+                this, &MainWindow::onAlgoTypeChanged);
+    } else {
+        // No .spm file found - disable the combobox
+        ui->cmb_algoType->setEnabled(false);
+        ui->cmb_algoType->addItem(SP_GRAINBUDS_ALGOTYPE);
+    }
+}
+
+void MainWindow::onAlgoTypeChanged(int index)
+{
+    if (!_spmLoader || index < 0 || index >= _spmLoader->count())
+        return;
+
+    SpmLoader::AlgoTypeEntry entry = _spmLoader->typeAt(index);
+    if (entry.name.isEmpty())
+        return;
+
+    // Disable combobox until PLC confirms ready
+    ui->cmb_algoType->setEnabled(false);
+
+    // Update settings
+    SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setAlgoType(entry.name);
+
+    // Apply algoParams to algo.ini
+    if (_algoIni) {
+        for (auto it = entry.algoParams.constBegin(); it != entry.algoParams.constEnd(); ++it) {
+            _algoIni->setValue(it.key(), it.value().toVariant());
+        }
+        _algoIni->sync();
+    }
+
+    // Apply chainMachineSettings to grainbuds.ini
+    if (_appIni) {
+        for (auto it = entry.chainMachineSettings.constBegin(); it != entry.chainMachineSettings.constEnd(); ++it) {
+            _appIni->setValue(it.key(), it.value().toVariant());
+        }
+        _appIni->sync();
+    }
+
+    // Reset controller status (clear result queues, image queues, counters)
+    for (int i = 0; i < 2; ++i) {
+        if (_panels[i].controller)
+            _panels[i].controller->resetStatus();
+    }
+
+    // Reinit algos with new parameters
+    emit algoInit();
+
+    // Send chainMachineSettings to BlindGrab PLC
+    sendChainMachineSettings(entry.chainMachineSettings);
+
+    for (int i = 0; i < 2; ++i) {
+        if (_panels[i].txt_spMsg)
+            _panels[i].txt_spMsg->append(TEXT_LOG(QString("产品类型切换: %1").arg(entry.name)));
+    }
+}
+
+void MainWindow::sendChainMachineSettings(const QJsonObject &settings)
+{
+    // Encode chainMachineSettings as register data for BlindGrab PLC
+    // Format: each JSON key-value is written as consecutive 16-bit holding registers
+    // starting at BLINDGRAB_PARAM_REG (0x4000)
+    QByteArray data;
+
+    // Pack settings into register data (each value as 16-bit big-endian)
+    int slaveAddr = settings.value("slaveAddr").toInt(0);
+    int contDefCnt = settings.value("contDefCnt").toInt(0);
+    int camOffsetCnt = settings.value("camOffsetCnt").toInt(0);
+    int bowOffsetCnt = settings.value("bowOffsetCnt").toInt(0);
+
+    // Register layout: [slaveAddr][contDefCnt][camOffsetCnt][bowOffsetCnt]
+    data.append(static_cast<char>((slaveAddr >> 8) & 0xFF));
+    data.append(static_cast<char>(slaveAddr & 0xFF));
+    data.append(static_cast<char>((contDefCnt >> 8) & 0xFF));
+    data.append(static_cast<char>(contDefCnt & 0xFF));
+    data.append(static_cast<char>((camOffsetCnt >> 8) & 0xFF));
+    data.append(static_cast<char>(camOffsetCnt & 0xFF));
+    data.append(static_cast<char>((bowOffsetCnt >> 8) & 0xFF));
+    data.append(static_cast<char>(bowOffsetCnt & 0xFF));
+
+    net_parameter netp(NET_ACTIONS::WRITE_BLINDGRAB_PARAM, CALLER::PROC_CTL);
+    netp.setValue(NET_PARAS::BLINDGRAB_DATA, data);
+    emit executeBlindGrabData(netp);
+
+    // Start polling for PLC ready after writing params
+    _blindGrabReadyTimer->start();
+}
+
+void MainWindow::handleBlindGrabResult(const net_result &r)
+{
+    if (r.hasContent(NET_RESULTS::NET_RES_FRONT_CMD)) {
+        // BlindGrab PLC ready register: b[0] = 1 means ready
+        uint16_t val = 0;
+        r.getValue(NET_RESULTS::NET_RES_FRONT_CMD, val);
+        if (val & 0x01) {
+            // PLC is ready - re-enable the combobox
+            _blindGrabReadyTimer->stop();
+            ui->cmb_algoType->setEnabled(true);
+            for (int i = 0; i < 2; ++i) {
+                if (_panels[i].txt_spMsg)
+                    _panels[i].txt_spMsg->append(TEXT_LOG("盲抓PLC就绪"));
+            }
+        }
+    }
+    if (r.hasContent(NET_RESULTS::NET_RES_WRITE_TIMEOUT) || r.hasContent(NET_RESULTS::NET_RES_READ_TIMEOUT)) {
+        SP_LOG_WARN("BlindGrab PLC communication timeout");
+    }
+}
+
+void MainWindow::blindGrabConnectState(bool connected)
+{
+    _blindGrabConnected = connected;
+    ui->lbl_plcStatus_blindGrab->setStyleSheet(connected ? "color: green;" : "color: red;");
+    if (connected) {
+        SP_LOG_INFO("BlindGrab PLC connected");
+    } else {
+        SP_LOG_WARN("BlindGrab PLC disconnected");
+    }
+}
+
+void MainWindow::pollBlindGrabReady()
+{
+    net_parameter netp(NET_ACTIONS::READ_BLINDGRAB_READY, CALLER::PROC_CTL);
+    emit executeBlindGrabData(netp);
+}
+
+void MainWindow::handleBlindGrabParamRead(const QByteArray &plcData)
+{
+    if (plcData.size() < 8 || !_spmLoader || _spmLoader->count() == 0)
+        return;
+
+    // Decode 4 registers from PLC: [slaveAddr][contDefCnt][camOffsetCnt][bowOffsetCnt]
+    int plcSlaveAddr   = (static_cast<uchar>(plcData[0]) << 8) | static_cast<uchar>(plcData[1]);
+    int plcContDefCnt  = (static_cast<uchar>(plcData[2]) << 8) | static_cast<uchar>(plcData[3]);
+    int plcCamOffset   = (static_cast<uchar>(plcData[4]) << 8) | static_cast<uchar>(plcData[5]);
+    int plcBowOffset   = (static_cast<uchar>(plcData[6]) << 8) | static_cast<uchar>(plcData[7]);
+
+    // Compare with current combobox selection
+    int curIdx = ui->cmb_algoType->currentIndex();
+    if (curIdx < 0 || curIdx >= _spmLoader->count())
+        return;
+
+    SpmLoader::AlgoTypeEntry curEntry = _spmLoader->typeAt(curIdx);
+    QJsonObject curSettings = curEntry.chainMachineSettings;
+    if (plcSlaveAddr  == curSettings.value("slaveAddr").toInt(0) &&
+        plcContDefCnt == curSettings.value("contDefCnt").toInt(0) &&
+        plcCamOffset  == curSettings.value("camOffsetCnt").toInt(0) &&
+        plcBowOffset  == curSettings.value("bowOffsetCnt").toInt(0)) {
+        return; // PLC matches current selection, nothing to do
+    }
+
+    // Find the matching algo type entry from spm
+    int matchIdx = -1;
+    for (int i = 0; i < _spmLoader->count(); ++i) {
+        QJsonObject s = _spmLoader->typeAt(i).chainMachineSettings;
+        if (s.value("slaveAddr").toInt(0)    == plcSlaveAddr &&
+            s.value("contDefCnt").toInt(0)   == plcContDefCnt &&
+            s.value("camOffsetCnt").toInt(0)  == plcCamOffset &&
+            s.value("bowOffsetCnt").toInt(0)  == plcBowOffset) {
+            matchIdx = i;
+            break;
+        }
+    }
+
+    if (matchIdx < 0 || matchIdx == curIdx)
+        return;
+
+    SpmLoader::AlgoTypeEntry newEntry = _spmLoader->typeAt(matchIdx);
+    SP_LOG_INFO("BlindGrab PLC settings differ, syncing to: " + newEntry.name);
+
+    // Save to settings files
+    SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setAlgoType(newEntry.name);
+    if (_algoIni) {
+        for (auto it = newEntry.algoParams.constBegin(); it != newEntry.algoParams.constEnd(); ++it)
+            _algoIni->setValue(it.key(), it.value().toVariant());
+        _algoIni->sync();
+    }
+    if (_appIni) {
+        for (auto it = newEntry.chainMachineSettings.constBegin(); it != newEntry.chainMachineSettings.constEnd(); ++it)
+            _appIni->setValue(it.key(), it.value().toVariant());
+        _appIni->sync();
+    }
+
+    // Update combobox without triggering onAlgoTypeChanged
+    ui->cmb_algoType->blockSignals(true);
+    ui->cmb_algoType->setCurrentIndex(matchIdx);
+    ui->cmb_algoType->blockSignals(false);
+
+    // Reinit algos with new parameters
+    emit algoInit();
+
+    for (int i = 0; i < 2; ++i) {
+        if (_panels[i].txt_spMsg)
+            _panels[i].txt_spMsg->append(TEXT_LOG(QString("盲抓PLC参数变更, 同步为: %1").arg(newEntry.name)));
     }
 }

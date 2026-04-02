@@ -133,6 +133,7 @@ signals:
     void algoInit();
 
     void executeModbusDate(const net_parameter &);
+    void executeBlindGrabDate(const net_parameter &);
     void executeUdpDate(const net_parameter &);
     void executeFtpUpload(const net_parameter &);
     void writePlcIp(QString,QString,int);
@@ -143,12 +144,15 @@ signals:
     void lostImage(GX_FRAME_CALLBACK_PARAM &);
     void newFrame(GX_FRAME_CALLBACK_PARAM &);
     void stickLevel(int);
+    void blindGrabParamRead(const QByteArray &);
+    void plcOnlineChanged(bool connected);
 
 public slots:
     void init();
     void setTriggerHW();
     void setTriggerSW();
     void singleTrigger();
+    void resetStatus();
 
 private slots:
     void handleNewImage(GX_FRAME_CALLBACK_PARAM &);
@@ -181,6 +185,9 @@ private slots:
     void handleCameraOffline(int);
     void triggerOnce();
     void handleTestAlgoTimer();
+    void pollBlindGrabParam();
+    void handleBlindGrabNetwork(const net_result &);
+    void blindGrabPlcConnectState(bool);
 
 private:
     void reset();
@@ -193,6 +200,7 @@ private:
     float calcAvgBri(ALGO_TYPE);
     void startAdjustMode();
     void initCamera();
+    void initBlindGrabPlc();
     GX_STATUS openDevice(int no_);
     GX_STATUS CloseDevice(int no_);
     GX_STATUS resetCamera();
@@ -252,11 +260,13 @@ private:
     int _totalAmTrigCnt = 0;
 
     net_module * _netModbus = nullptr;
+    net_module * _netBlindGrab = nullptr;
     net_module * _netUdp = nullptr;
     net_module * _netFtp = nullptr;
     net_module * _netTcpClient = nullptr;
     QTimer * _getCmdTimer = nullptr;
     QTimer * _findAllDevTimer = nullptr;
+    QTimer * _blindGrabParamTimer = nullptr;
     bool    _waitTrigSync = true;
     int     _continusQueryStatTimeOut = 0;
     int     _maxTimeOutCnt = 5;

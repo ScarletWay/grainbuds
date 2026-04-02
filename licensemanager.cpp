@@ -42,7 +42,7 @@ QString LicenseManager::computeHash(const QString &input) const
 
 int LicenseManager::validateCode(const QString &licenseCode) const
 {
-    QString mid = machineId();
+    QString mid = machineIdShort();
     if (mid.isEmpty())
         return 0;
     QString code = licenseCode.toUpper();

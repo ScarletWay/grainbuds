@@ -70,9 +70,6 @@ int main(int argc, char *argv[])
 
     MainWindow w(&timeGuard, &licenseManager);
     w.showMaximized();
-    if (timeOk) {
-        timeGuard.start();
-    }
     std::set_terminate([](){std::cout << "terminated!" <<std::endl;std::abort();});
     a.exec();
 

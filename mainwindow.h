@@ -15,6 +15,8 @@
 #include <QTextEdit>
 #include "grainbudscontroller.h"
 #include "Common.h"
+#include "spmloader.h"
+#include "net_adapter/net_module.h"
 
 class LicenseTimeGuard;
 class LicenseManager;
@@ -111,6 +113,7 @@ signals:
     void algoInit();
     void NewSerialportData(QByteArray);
     void saveImgFinished(QList<unsigned int*>);
+    void executeBlindGrabData(const net_parameter &);
 
 private slots:
     void updateLogPath();
@@ -123,6 +126,11 @@ private slots:
     void uploadProgress(qint64 bsent, qint64 btotal);
 
     void updateOutput();
+    void onAlgoTypeChanged(int index);
+    void handleBlindGrabResult(const net_result &);
+    void blindGrabConnectState(bool);
+    void pollBlindGrabReady();
+    void handleBlindGrabParamRead(const QByteArray &plcData);
 
 protected:
     void closeEvent(QCloseEvent *event) override;
@@ -138,6 +146,9 @@ protected:
 private:
     void initUI();
     void initController(CameraPanel & panel, CameraSource camSource);
+    void initBlindGrabPlc();
+    void initAlgoTypeCombobox();
+    void sendChainMachineSettings(const QJsonObject &settings);
     void terminate();
     void updateLicenseLabel();
     void showLicenseWindow();
@@ -197,6 +208,12 @@ private:
     static int _faInpFrmCnt;
     static int _fbInpFrmCnt;
     QString _logPath;
+
+    // AlgoType combobox & BlindGrab PLC
+    SpmLoader *_spmLoader = nullptr;
+    net_module *_blindGrabModbus = nullptr;
+    QTimer *_blindGrabReadyTimer = nullptr;
+    bool _blindGrabConnected = false;
 };
 
 #endif // MAINWINDOW_H

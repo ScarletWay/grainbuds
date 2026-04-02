@@ -12,11 +12,13 @@
 #include <QDataStream>
 #include <QMessageAuthenticationCode>
 #include <QDebug>
+#include <QDir>
 
 // The runtime file stores the last-known system time.
 // Format: two lines — ISO datetime string, then its HMAC for integrity.
 static const char * RUNTIME_FILENAME = ".sp_calib.dat";
 static const int TIMER_INTERVAL_MS = 2 * 60 * 1000; // 2 minutes
+static const int TIME_DRIFT_TOLERANCE_SECS = 5 * 60; // allow 5 minutes backward drift (NTP)
 static const QByteArray HMAC_KEY = QByteArrayLiteral("SPXM_TIME_GUARD_KEY");
 
 static QByteArray computeHmac(const QByteArray &data)
@@ -63,10 +65,11 @@ bool LicenseTimeGuard::checkTimeIntegrity()
     }
 
     QDateTime now = QDateTime::currentDateTime();
-    if (now < lastRecorded) {
+    qint64 drift = now.secsTo(lastRecorded);
+    if (drift > TIME_DRIFT_TOLERANCE_SECS) {
         qWarning() << "LicenseTimeGuard: system time" << now
-                    << "is earlier than last recorded runtime" << lastRecorded
-                    << "— possible time tampering";
+                    << "is" << drift << "seconds earlier than last recorded runtime" << lastRecorded
+                    << "— possible time tampering (tolerance:" << TIME_DRIFT_TOLERANCE_SECS << "s)";
         _timeTampered = true;
         return false;
     }
@@ -141,7 +144,11 @@ QDateTime LicenseTimeGuard::readLastRecordedTime() const
 
 void LicenseTimeGuard::writeTimeToFile(const QDateTime &dt)
 {
-    QFile file(runtimeFilePath());
+    // Atomic write: write to temp file then rename to prevent corruption on crash/power loss
+    QString target = runtimeFilePath();
+    QString tmpPath = target + ".tmp";
+
+    QFile file(tmpPath);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
         qWarning() << "LicenseTimeGuard: failed to write runtime file:" << file.errorString();
         return;
@@ -153,5 +160,10 @@ void LicenseTimeGuard::writeTimeToFile(const QDateTime &dt)
     QTextStream out(&file);
     out << dateStr << "\n";
     out << QString::fromUtf8(hmac) << "\n";
+    out.flush();
     file.close();
+
+    // Remove old file and rename temp to target (atomic on most filesystems)
+    QFile::remove(target);
+    QFile::rename(tmpPath, target);
 }

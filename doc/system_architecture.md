@@ -4,36 +4,61 @@ This document describes the high-level architecture of the Qt-based Grainbuds in
 
 ## 1. System Overview
 
-The Grainbuds system is an automated grain stick (棒) quality inspection system. It inspects sticks carried by **two independent chain machines** — a **Left Chain** and a **Right Chain** — and classifies each stick into quality levels, sending results back to the chain machine PLCs via Modbus TCP.
+The Grainbuds system is an automated grain stick (棒) quality inspection system. It consists of **3 physical machines** controlled by **3 independent PLCs**:
 
-Each chain machine has its own camera and runs its own independent inspection pipeline. The two pipelines share a single MainWindow GUI for display and control.
+| Machine          | PLC            | Role                                                      |
+|------------------|----------------|-----------------------------------------------------------|
+| **BlindGrab**    | BlindGrab PLC  | Picks sticks and places them onto both chain conveyors    |
+| **Left Chain**   | ChainLeft PLC  | Carries sticks past Camera L for inspection and sorting   |
+| **Right Chain**  | ChainRight PLC | Carries sticks past Camera R for inspection and sorting   |
+
+The application acts as **Modbus TCP master** to all 3 PLCs simultaneously (3 independent `QModbusTcpClient` instances). Algorithm inspection results are written to the **chain PLCs**, while process parameters are written to the **BlindGrab PLC**.
+
+Each chain machine has its own camera and runs its own independent inspection pipeline. The two inspection pipelines share a single MainWindow GUI for display and control.
 
 ### Physical Layout
 
 ```
-┌──────────────────────────────────────────────────────────┐
-│                    Inspection System                     │
-│                                                          │
-│   ┌─────────────────┐          ┌─────────────────┐      │
-│   │   Left Chain     │          │   Right Chain    │      │
-│   │   Machine (PLC)  │          │   Machine (PLC)  │      │
-│   │                  │          │                  │      │
-│   │  ┌────────────┐ │          │ ┌────────────┐  │      │
-│   │  │  Camera L   │ │          │ │  Camera R   │ │      │
-│   │  └────────────┘ │          │ └────────────┘  │      │
-│   └────────┬────────┘          └────────┬────────┘      │
-│            │                            │                │
-│            ▼                            ▼                │
-│   ┌─────────────────────────────────────────────┐       │
-│   │          Grainbuds Application (Qt)          │       │
-│   │   ┌──────────────┐  ┌──────────────┐        │       │
-│   │   │ Controller L  │  │ Controller R  │        │       │
-│   │   └──────────────┘  └──────────────┘        │       │
-│   │              ┌──────────┐                    │       │
-│   │              │MainWindow│                    │       │
-│   │              └──────────┘                    │       │
-│   └─────────────────────────────────────────────┘       │
-└──────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────┐
+│                         Inspection System                           │
+│                                                                      │
+│                    ┌─────────────────────┐                           │
+│                    │   BlindGrab Machine  │                           │
+│                    │       (PLC)          │                           │
+│                    │  Picks sticks and    │                           │
+│                    │  places on chains    │                           │
+│                    └─────────┬────────────┘                           │
+│                       ┌──────┴──────┐                                │
+│                       ▼             ▼                                │
+│   ┌─────────────────────┐    ┌─────────────────────┐                │
+│   │   Left Chain         │    │   Right Chain        │                │
+│   │   Machine (PLC)      │    │   Machine (PLC)      │                │
+│   │                      │    │                      │                │
+│   │  ┌────────────┐     │    │  ┌────────────┐     │                │
+│   │  │  Camera L   │     │    │  │  Camera R   │     │                │
+│   │  └────────────┘     │    │  └────────────┘     │                │
+│   └──────────┬───────────┘    └──────────┬───────────┘                │
+│              │                           │                           │
+│              ▼                           ▼                           │
+│   ┌──────────────────────────────────────────────────────┐          │
+│   │             Grainbuds Application (Qt)                │          │
+│   │                                                      │          │
+│   │   ┌──────────────┐  ┌──────────────┐                │          │
+│   │   │ Controller L  │  │ Controller R  │                │          │
+│   │   │ → ChainLeft   │  │ → ChainRight  │                │          │
+│   │   │   PLC         │  │   PLC         │                │          │
+│   │   └──────────────┘  └──────────────┘                │          │
+│   │                                                      │          │
+│   │            ┌────────────────────┐                    │          │
+│   │            │ BlindGrab Modbus   │                    │          │
+│   │            │ (process params)   │                    │          │
+│   │            └────────────────────┘                    │          │
+│   │                                                      │          │
+│   │              ┌──────────┐                            │          │
+│   │              │MainWindow│                            │          │
+│   │              └──────────┘                            │          │
+│   └──────────────────────────────────────────────────────┘          │
+└──────────────────────────────────────────────────────────────────────┘
 ```
 
 ## 2. Dual-Chain Inspection Pipeline
@@ -92,7 +117,8 @@ The two images alternate: every camera frame callback toggles between AM and AC 
               ┌─────────────────────┐
               │  Send via Modbus TCP │
               │  (FORNT_RESULT)      │
-              │  → Chain Machine PLC │
+              │  → ChainLeft/Right   │
+              │    PLC               │
               └─────────────────────┘
 ```
 
@@ -143,15 +169,19 @@ When both the AM result and AC result are available for a stick (both `_amlvlLis
 - One `GrainBudsController` instance per chain, each running on its own `QThread`.
 - Constructed with `CameraSource` enum: `CAM_LEFT (0)` or `CAM_RIGHT (1)`.
 - Owns two `algoAdapter` instances (`algo_ac` for FLD, `algo_am` for BLD), each on its own thread.
-- Owns a `net_module` for Modbus TCP communication with the PLC.
+- Owns a `net_module` for Modbus TCP communication with **its chain PLC** (ChainLeft or ChainRight). Algorithm results, heartbeat, and alarms are sent to the chain PLC.
+- A separate `net_module` instance communicates with the **BlindGrab PLC** for process parameters and feed/grab count reading.
 - Manages image queues (`_amImgList`, `_acImgList`) and result queues (`_amlvlList`, `_aclvlList`).
 - Handles camera initialization, trigger management, exposure adjustment, and alarm detection.
 
 ### 4.3 Adapter Layer
 - **algoadapter.cpp / .h** — Wraps the algorithm libraries (FLD/BLD). Each adapter runs `callAlgo()` on its own thread and emits `resultReady` with a `GrainBudsResult`.
 - **net_adapter/** — Network modules:
-  - `net_modbus` — Modbus TCP client for PLC communication (send results, read commands, heartbeat).
-  - `net_udp` — UDP for device discovery.
+  - `net_modbus` — Modbus TCP client for PLC communication. **3 instances** are created:
+    - **ChainLeft**: sends algo results, heartbeat, alarms; reads commands and bow data from ChainLeft PLC.
+    - **ChainRight**: sends algo results, heartbeat, alarms; reads commands and bow data from ChainRight PLC.
+    - **BlindGrab**: writes process parameters; reads feed/grab/thin counts from BlindGrab PLC.
+  - `net_udp` — UDP for device discovery (shared, discovers all 3 PLCs).
   - `net_ftpuploader` — FTP upload for saving images.
 
 ### 4.4 Algorithm / Core Layer
@@ -173,11 +203,15 @@ When both the AM result and AC result are available for a stick (both `_amlvlLis
 
 ## 5. Communication Protocols
 
-| Interface             | Protocol      | Direction        | Purpose                                   |
-|-----------------------|---------------|------------------|-------------------------------------------|
-| Camera → App          | GX SDK (USB3) | Camera → Controller | Raw frame capture via hardware callback  |
-| App → PLC (per chain) | Modbus TCP    | Bidirectional    | Send stick level results, read commands, heartbeat, alarms |
-| App → FTP Server      | FTP           | App → Server     | Upload defect images for archival          |
+| Interface                  | Protocol      | Direction        | Purpose                                   |
+|----------------------------|---------------|------------------|-------------------------------------------|
+| Camera → App               | GX SDK (USB3) | Camera → Controller | Raw frame capture via hardware callback  |
+| App ↔ ChainLeft PLC       | Modbus TCP    | Bidirectional    | Send algo results, heartbeat, alarms; read commands, bow data |
+| App ↔ ChainRight PLC      | Modbus TCP    | Bidirectional    | Send algo results, heartbeat, alarms; read commands, bow data |
+| App ↔ BlindGrab PLC       | Modbus TCP    | Bidirectional    | Write process parameters; read feed/grab/thin counts |
+| App → FTP Server           | FTP           | App → Server     | Upload defect images for archival          |
+
+All 3 Modbus connections are independent master instances with their own `QModbusTcpClient`, IP, port, and slave address.
 
 ## 6. Threading Model
 
@@ -191,20 +225,24 @@ When both the AM result and AC result are available for a stick (both `_amlvlLis
 │  Controller Thread (Left)                                   │
 │  └─ GrainBudsController(CAM_LEFT)                           │
 │      ├─ Camera callback → handleNewImage                    │
-│      ├─ Modbus TCP (net_module) → own thread                │
+│      ├─ Modbus TCP ChainLeft (net_module) → own thread      │
 │      ├─ algo_am (BLD) → own thread                          │
 │      └─ algo_ac (FLD) → own thread                          │
 ├─────────────────────────────────────────────────────────────┤
 │  Controller Thread (Right)                                  │
 │  └─ GrainBudsController(CAM_RIGHT)                          │
 │      ├─ Camera callback → handleNewImage                    │
-│      ├─ Modbus TCP (net_module) → own thread                │
+│      ├─ Modbus TCP ChainRight (net_module) → own thread     │
 │      ├─ algo_am (BLD) → own thread                          │
 │      └─ algo_ac (FLD) → own thread                          │
 ├─────────────────────────────────────────────────────────────┤
+│  BlindGrab Thread                                           │
+│  └─ Modbus TCP BlindGrab (net_module) → own thread          │
+│      └─ Process params ↔ BlindGrab PLC                      │
+├─────────────────────────────────────────────────────────────┤
 │  Background Threads (shared)                                │
 │  ├─ FTP Uploader                                            │
-│  └─ UDP Discovery                                           │
+│  └─ UDP Discovery (finds all 3 PLCs)                        │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -272,6 +310,7 @@ classDiagram
     }
     class net_module {
         +execute(net_parameter)
+        +PLC_TARGET target
     }
     class GrainBudsResult {
         +ALGO_TYPE type
@@ -284,7 +323,8 @@ classDiagram
     MainWindow "1" *-- "2" CameraPanel
     CameraPanel "1" --> "1" GrainBudsController
     GrainBudsController "1" *-- "2" algoAdapter : algo_am, algo_ac
-    GrainBudsController "1" *-- "1" net_module : Modbus TCP
+    GrainBudsController "1" *-- "1" net_module : Chain PLC (Modbus TCP)
+    GrainBudsController ..> net_module : BlindGrab PLC (Modbus TCP)
     algoAdapter ..> GrainBudsResult : emits resultReady
     GrainBudsController ..> GrainBudsResult : combines AM+AC
 ```
@@ -318,8 +358,14 @@ Controller.handleNewImage()
         ▼
 Both results ready → combine: worse quality + direction → final level (0-6)
         │
-        ├──► Modbus TCP → PLC (chain machine receives sorting command + head direction)
+        ├──► Modbus TCP → ChainLeft/ChainRight PLC (sorting command + head direction)
         ├──► MainWindow (update statistics: income, good, rate)
         ├──► FTP/HTTP (upload images and telemetry if configured)
         └──► Log (stick level + algo details)
+
+
+BlindGrab data flow (parallel, independent):
+
+BlindGrab PLC ──► App reads feed/grab/thin counts
+App ──► BlindGrab PLC writes process parameters
 ```
