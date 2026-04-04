@@ -22,8 +22,8 @@ All 3 PLC connections are configured in `grainbuds.ini`:
 
 | Parameter  | Key              | Default Value    |
 |------------|------------------|------------------|
-| PLC IP     | `chainLeftIp`    | `192.168.50.18`  |
-| PLC Port   | `chainLeftPort`  | `502`            |
+| PLC IP     | `chainLeftPlcIp`    | `20.0.1.15`  |
+| PLC Port   | `chainLeftPlcPort`  | `502`            |
 | Slave Addr | `chainLeftAddr`  | `2`              |
 | Timeout    | (hardcoded)      | `100 ms`         |
 | Retries    | (hardcoded)      | `0`              |
@@ -32,8 +32,8 @@ All 3 PLC connections are configured in `grainbuds.ini`:
 
 | Parameter  | Key              | Default Value    |
 |------------|------------------|------------------|
-| PLC IP     | `chainRightIp`   | `192.168.50.19`  |
-| PLC Port   | `chainRightPort` | `502`            |
+| PLC IP     | `chainRightPlcIp`   | `20.0.1.18`  |
+| PLC Port   | `chainRightPlcPort` | `502`            |
 | Slave Addr | `chainRightAddr` | `3`              |
 | Timeout    | (hardcoded)      | `100 ms`         |
 | Retries    | (hardcoded)      | `0`              |
@@ -42,7 +42,7 @@ All 3 PLC connections are configured in `grainbuds.ini`:
 
 | Parameter  | Key              | Default Value    |
 |------------|------------------|------------------|
-| PLC IP     | `blindGrabIp`    | `192.168.50.20`  |
+| PLC IP     | `blindGrabIp`    | `20.0.1.13`  |
 | PLC Port   | `blindGrabPort`  | `502`            |
 | Slave Addr | `blindGrabAddr`  | `1`              |
 | Timeout    | (hardcoded)      | `100 ms`         |
@@ -71,11 +71,23 @@ Defined in `net_parameter.h` as `enum REG_ADDR`.
 
 Both chain PLCs use the same register layout. Each chain controller talks to its own PLC independently.
 
-| Register Name       | Address  | R/W    | Data Type         | Description                          |
-|---------------------|----------|--------|-------------------|--------------------------------------|
-| `STATUS_REG`        | 65       | Read   | Holding Register  | Chain machine status (16-bit). b[0] = `1` means the chain machine has finished resetting. |
-| `RESET_REG`         | 67       | R/W    | Holding Register  | Controller reset request (16-bit). b[4] = `1` means the application needs to reset the controller status; after reset is complete, the application sets b[4] back to `0`. |
-| `RESULT_REG`        | 68       | Write  | Holding Register  | Stick quality result (16-bit)        |
+| Register Name       | Address       | R/W    | Data Type         | Description                          |
+|---------------------|---------------|--------|-------------------|--------------------------------------|
+| `STATUS_REG`        | 0x18 (24)     | Read   | Holding Register  | Chain machine status (16-bit). b[0] = `1` means the chain machine has finished resetting. |
+| `CMD_REG`           | 67            | R/W    | Holding Register  | Camera command word from PLC. b[4] = `1` means the application needs to reset the controller status. |
+| `RESULT_REG`        | 68            | Write  | Holding Register  | Stick quality result (16-bit)        |
+| `AC_LIGHT_REG`      | 995           | Write  | Coil              | Normal (AC) light control: `1`=ON, `0`=OFF |
+| `AM_LIGHT_REG`      | 996           | Write  | Coil              | Backlight (AM) control: `1`=ON, `0`=OFF |
+| `HEARTBEAT_REG`     | 1073          | Write  | Coil (×3)         | Heartbeat & app-ready status (3 coils) |
+| `RESET_REG`         | 1076          | Write  | Coil              | Reset complete acknowledgment: writes `0` after app finishes reset |
+| `EXP_MODE_STAT_REG` | 1077          | Write  | Coil (×3)         | Exposure mode status (3 bits)        |
+| `ALARM_REG`         | 1080          | Write  | Coil (×8)         | Camera alarm flags (8 bits from alarm byte) |
+| `FEED_MSG_REG`      | 0x4010 (16400)| Read   | Holding Register (×24) | Feeding message data            |
+| `TRIG_REG`          | 0x402D (16429)| Read   | Holding Register (×2)  | PLC trigger beat count (32-bit) |
+| `DEV_SN_REG`        | 0x9C40 (40000)| Read   | Holding Register  | Device serial number                 |
+| `DEV_TYPE_REG`      | 0x9C50 (40016)| Read   | Holding Register  | Device type                          |
+| `DEV_IP_REG`        | 0x9C70 (40048)| Read   | Holding Register  | Device IP address                    |
+| `DEV_FIRM_REG`      | 0x9C7D (40061)| Read   | Holding Register (×2)  | PLC firmware version (32-bit)   |
 
 ### 2.2 BlindGrab PLC Registers
 
@@ -294,19 +306,19 @@ A **150ms timer** in `GrainBudsController::getPlcCmd()` performs:
 
 #### 6.1.1 Read Status (every cycle)
 
-Read from `STATUS_REG` (65) as 1 holding register (16-bit):
+Read from `STATUS_REG` (0x18) as 1 holding register (16-bit):
 
 | Bit  | Field             | Description                                           |
 |------|-------------------|-------------------------------------------------------|
 | b[0] | Reset finished    | `1` = chain machine has finished resetting            |
 
-#### 6.1.2 Read / Write Reset Register (every cycle)
+#### 6.1.2 Read / Write Command Register (every cycle)
 
-Read/write `RESET_REG` (67) as 1 holding register (16-bit):
+Read `CMD_REG` (67) as 1 holding register (16-bit):
 
 | Bit  | Field             | Description                                           |
 |------|-------------------|-------------------------------------------------------|
-| b[4] | Reset request     | `1` = application needs to reset the controller status. After the reset is complete, the application sets this bit back to `0`. |
+| b[4] | Reset request     | `1` = application needs to reset the controller status. After the reset is complete, the application writes `0` to `RESET_REG` (coil 1076). |
 
 #### 6.1.3 Connection Watchdog
 
@@ -328,16 +340,18 @@ Process parameters (e.g., grabbing speed, feeding intervals, threshold adjustmen
 
 ---
 
-## 7. Reset Handshake via Registers 65 & 67
+## 7. Reset Handshake via Registers 0x18, 67, and 1076
 
-The chain PLC and application coordinate resets through two registers:
+The chain PLC and application coordinate resets through three registers:
 
-1. **Register 65 (STATUS_REG)** – read by the application:
+1. **Register 0x18 (STATUS_REG)** – holding register, read by the application:
    - b[0] = `1`: the chain machine has finished resetting and is ready.
 
-2. **Register 67 (RESET_REG)** – read/written by the application:
+2. **Register 67 (CMD_REG)** – holding register, read by the application:
    - b[4] = `1`: signals that the application needs to reset the controller status (e.g., reload settings, reinitialize algo parameters, clear result queues).
-   - After the application completes the reset, it writes b[4] = `0` to acknowledge completion.
+
+3. **Register 1076 (RESET_REG)** – coil, written by the application:
+   - After the application completes the reset, it writes `0` to this coil to acknowledge completion.
 
 ---
 
@@ -398,10 +412,7 @@ With 3 PLC instances, the Modbus threads are tripled:
 │  UDP Thread                │  net_module → net_udp
 │  (TimeCritical)            │  - Discovery for all 3 PLCs
 └───────────────────────────┘
-┌───────────────────────────┐
-│  FTP Thread                │  net_module → net_ftpuploader
-│  (IdlePriority)            │  - Image upload
-└───────────────────────────┘
+
 ```
 
 All cross-thread communication uses Qt signal-slot with `QueuedConnection` (automatic for cross-thread connections).
@@ -420,7 +431,7 @@ When the application reads register 67 and finds b[4] = `1`:
    - Reloads INI settings
    - Reinitializes algo parameters from NAS
    - Clears all result queues (`_amlvlList`, `_aclvlList`, `_algoResList`)
-   - Writes b[4] = `0` in `RESET_REG` (67) to signal reset completion
+   - Writes `0` to `RESET_REG` (coil 1076) to signal reset completion
 
 ---
 
@@ -433,9 +444,13 @@ All Modbus commands (actions) the application uses to communicate with PLCs:
 | #  | Action              | Direction | Register            | Description                     |
 |----|---------------------|-----------|---------------------|---------------------------------|
 | 1  | `PLC_FINDED`        | —         | —                   | Reconnect to discovered PLC     |
-| 2  | `STATUS`            | Read      | `STATUS_REG` (65)   | Read chain machine status (b[0] = reset finished) |
-| 3  | `RESET`             | R/W       | `RESET_REG` (67)    | Read reset request (b[4]); write b[4] = `0` when done |
-| 4  | `RESULT`            | Write     | `RESULT_REG` (68)   | Write algo result (16-bit)      |
+| 2  | `STATUS`            | Read      | `STATUS_REG` (0x18) | Read chain machine status (b[0] = reset finished) |
+| 3  | `CMD`               | Read      | `CMD_REG` (67)      | Read camera command word (b[4] = reset request) |
+| 4  | `RESET_FINISH`      | Write     | `RESET_REG` (1076, coil) | Write `0` to acknowledge reset completion  |
+| 5  | `RESULT`            | Write     | `RESULT_REG` (68)   | Write algo result (16-bit)      |
+| 6  | `HEARTBEAT`         | Write     | `HEARTBEAT_REG` (1073, coil ×3) | Write heartbeat & app-ready status |
+| 7  | `ALARM`             | Write     | `ALARM_REG` (1080, coil ×8) | Write camera alarm flags |
+| 8  | `LIGHT_CTRL`        | Write     | `AC_LIGHT_REG` (995) / `AM_LIGHT_REG` (996, coils) | Light on/off control |
 
 ### 10.2 BlindGrab PLC Commands
 
@@ -472,17 +487,17 @@ A single consolidated table of every Modbus communication between the App and al
 | # | Source | Destination | Slave Addr | Register (Name) | Register (Addr) | Modbus Type | Size | Content | Note |
 |---|--------|-------------|------------|------------------|-----------------|-------------|------|---------|------|
 | 1 | PLC | App | 2 / 3 | `STATUS_REG` | 0x18 (24) | Holding Register — Read | 1 reg (16-bit) | Chain machine status. b[0]=reset finished, b[4]=front chain stat, b[5]=back chain stat, b[8:15]=alarm msg | Polled every 150 ms |
-| 2 | PLC | App | 2 / 3 | `FRONT_CMD_REG` | 67 | Holding Register — Read | 1 reg (16-bit) | Front camera command word from PLC | Polled every 150 ms |
-| 3 | App | PLC | 2 / 3 | `FRONT_CMD_REG` | 67 | Holding Register — Write | 1 reg (16-bit) | Camera reset cmd: `0xB000`; Trigger count reset cmd: `0xF001` | Written on reset request |
-| 4 | App | PLC | 2 / 3 | `FRONT_RESULT_REG` | 68 | Holding Register — Write | 1 reg (16-bit) | Stick quality result. Format: `0x90XX` where XX = quality code (0–6). b[15]=new result, b[14:12]=result count (1), b[11:0]=code | Written immediately per stick detection |
+| 2 | PLC | App | 2 / 3 | `CMD_REG` | 67 | Holding Register — Read | 1 reg (16-bit) | Camera command word from PLC | Polled every 150 ms |
+| 3 | App | PLC | 2 / 3 | `CMD_REG` | 67 | Holding Register — Write | 1 reg (16-bit) | Camera reset cmd: `0xB000`; Trigger count reset cmd: `0xF001` | Written on reset request |
+| 4 | App | PLC | 2 / 3 | `RESULT_REG` | 68 | Holding Register — Write | 1 reg (16-bit) | Stick quality result. Format: `0x90XX` where XX = quality code (0–6). b[15]=new result, b[14:12]=result count (1), b[11:0]=code | Written immediately per stick detection |
 | 5 | App | PLC | 2 / 3 | `AC_LIGHT_REG` | 995 | Coil — Write | 1 coil | Normal (AC) light control: `1`=ON, `0`=OFF | On-demand |
 | 6 | App | PLC | 2 / 3 | `AM_LIGHT_REG` | 996 | Coil — Write | 1 coil | Backlight (AM) control: `1`=ON, `0`=OFF | On-demand |
-| 7 | App | PLC | 2 / 3 | `FRONT_STATUS_REG` | 1073 | Coil — Write | 3 coils | Front camera status (3 bits) | On status change |
+| 7 | App | PLC | 2 / 3 | `HEARTBEAT_REG` | 1073 | Coil — Write | 3 coils | Heartbeat & app-ready status (3 coils) | Every 150 ms |
 | 8 | App | PLC | 2 / 3 | `RESET_REG` | 1076 | Coil — Write | 1 coil | Reset complete acknowledgment: writes `0` | Written after app finishes reset |
 | 9 | App | PLC | 2 / 3 | `EXP_MODE_STAT_REG` | 1077 | Coil — Write | 3 coils | Exposure mode status (3 bits) | On mode change |
-| 10 | App | PLC | 2 / 3 | `FRONT_ALARM_REG` | 1080 | Coil — Write | 8 coils | Front camera alarm flags (8 bits from alarm byte) | On alarm change |
+| 10 | App | PLC | 2 / 3 | `ALARM_REG` | 1080 | Coil — Write | 8 coils | Camera alarm flags (8 bits from alarm byte) | On alarm change |
 | 11 | PLC | App | 2 / 3 | `FEED_MSG_REG` | 0x4010 (16400) | Holding Register — Read | 24 regs (48 bytes) | Feeding message data | Polled periodically |
-| 12 | PLC | App | 2 / 3 | `FRONT_TRIG_REG` | 0x402D (16429) | Holding Register — Read | 2 regs (32-bit) | PLC trigger beat count | Polled periodically |
+| 12 | PLC | App | 2 / 3 | `TRIG_REG` | 0x402D (16429) | Holding Register — Read | 2 regs (32-bit) | PLC trigger beat count | Polled periodically |
 | 13 | PLC | App | 2 / 3 | `DEV_FIRM_REG` | 0x9C7D (40061) | Holding Register — Read | 2 regs (32-bit) | PLC firmware version | Read on connection |
 
 ### 12.2 BlindGrab PLC Communications (slave=1)

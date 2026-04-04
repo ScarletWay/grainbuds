@@ -18,6 +18,12 @@ net_Modbus::net_Modbus(PLC_TYPE type)
     _slaveID = type;
 }
 
+void net_Modbus::setConnectionInfo(const QString &ip, int port)
+{
+    _customIp = ip;
+    _customPort = port;
+}
+
 net_Modbus::~net_Modbus()
 {
     _modbusDevice->disconnect();
@@ -36,12 +42,10 @@ void ::net_Modbus::initObject()
     connect(_connectedTimer, &QTimer::timeout, this, &net_Modbus::connectToServer);
 
     _modbusDevice = new QModbusTcpClient;
-//    _modbusDevice->setConnectionParameter(QModbusDevice::NetworkPortParameter, SP_GRAINBUDS_PLC_PORT);
-    _modbusDevice->setConnectionParameter(QModbusDevice::NetworkPortParameter, SP_GRAINBUDS_PLC_PORT);
-    SP_LOG_INFO(QString::number(SP_GRAINBUDS_PLC_PORT));
-//    _modbusDevice->setConnectionParameter(QModbusDevice::NetworkAddressParameter, SP_GRAINBUDS_PLC_IP);
-    _modbusDevice->setConnectionParameter(QModbusDevice::NetworkAddressParameter, SP_GRAINBUDS_PLC_IP);
-    SP_LOG_INFO(SP_GRAINBUDS_PLC_IP);
+    _modbusDevice->setConnectionParameter(QModbusDevice::NetworkPortParameter, _customPort);
+    SP_LOG_INFO(QString::number(_customPort));
+    _modbusDevice->setConnectionParameter(QModbusDevice::NetworkAddressParameter, _customIp);
+    SP_LOG_INFO(_customIp);
     _modbusDevice->setTimeout(_replyOutTime);
     _modbusDevice->setNumberOfRetries(0);
     connect(_modbusDevice,&QModbusClient::stateChanged,this,&net_Modbus::onStateChanged);
@@ -50,7 +54,7 @@ void ::net_Modbus::initObject()
 void net_Modbus::connectToServer()
 {
     _modbusDevice->connectDevice();
-    SP_LOG_INFO("connecting to server" + SP_GRAINBUDS_PLC_IP);
+    SP_LOG_INFO("connecting to server" + _customIp);
 }
 
 void net_Modbus::onStateChanged(int state)
@@ -300,18 +304,18 @@ void net_Modbus::reply_ReadHoldingRegister()
             emit result(res);
             break;
         }
-        case REG_ADDR::FRONT_CMD_REG:
+        case REG_ADDR::CMD_REG:
         {
             quint16 val = unit.value(0);
             SP_LOG_DEBUG("cmd val is:0x" + QString::number(val,16));
-            res.setValue(NET_RESULTS::NET_RES_FRONT_CMD, val);
+            res.setValue(NET_RESULTS::NET_RES_CMD, val);
             emit result(res);
             break;
         }
-        case REG_ADDR::FRONT_TRIG_REG:
+        case REG_ADDR::TRIG_REG:
         {
             uint32_t val = unit.value(0) << 16 |unit.value(1);
-            res.setValue(NET_RESULTS::NET_RES_FRONT_TRIG, val);
+            res.setValue(NET_RESULTS::NET_RES_TRIG, val);
             emit result(res);
             break;
         }
@@ -337,7 +341,7 @@ void net_Modbus::reply_ReadHoldingRegister()
         case REG_ADDR::BLINDGRAB_READY_REG:
         {
             quint16 val = unit.value(0);
-            res.setValue(NET_RESULTS::NET_RES_FRONT_CMD, val);
+            res.setValue(NET_RESULTS::NET_RES_CMD, val);
             emit result(res);
             break;
         }
@@ -417,12 +421,12 @@ void net_Modbus::writeHoldingRegister(int startAddress,QByteArray & data_)
                     sucs = true;
                     QModbusDataUnit unit = reply->result();
                     uint16_t val = unit.value(0);
-                    if(_lastRegAddr == FRONT_RESULT_REG)
-                        res.setValue(NET_RESULTS::NET_RES_FORNT_RESULT, val);
-                    else if(_lastRegAddr == FRONT_CMD_REG)
-                        res.setValue(NET_RESULTS::NET_RES_FRONT_CMD,val);
-                    else if(_lastRegAddr == FRONT_STATUS_REG)
-                        res.setValue(NET_RESULTS::NET_RES_FRONT_STATUS,val);
+                    if(_lastRegAddr == RESULT_REG)
+                        res.setValue(NET_RESULTS::NET_RES_RESULT, val);
+                    else if(_lastRegAddr == CMD_REG)
+                        res.setValue(NET_RESULTS::NET_RES_CMD,val);
+                    else if(_lastRegAddr == HEARTBEAT_REG)
+                        res.setValue(NET_RESULTS::NET_RES_HEARTBEAT,val);
                     emit result(res);
                     //                    SP_LOG_INFO("write holding register success");
                 }
@@ -496,8 +500,8 @@ void net_Modbus::execute(const net_parameter & p)
 
             disconnect(_modbusDevice,&QModbusClient::stateChanged,this,&net_Modbus::onStateChanged);
             _modbusDevice = new QModbusTcpClient;
-            _modbusDevice->setConnectionParameter(QModbusDevice::NetworkPortParameter, SP_GRAINBUDS_PLC_PORT);
-            _modbusDevice->setConnectionParameter(QModbusDevice::NetworkAddressParameter, SP_GRAINBUDS_PLC_IP);
+            _modbusDevice->setConnectionParameter(QModbusDevice::NetworkPortParameter, _customPort);
+            _modbusDevice->setConnectionParameter(QModbusDevice::NetworkAddressParameter, _customIp);
             _modbusDevice->setTimeout(_replyOutTime);
             _modbusDevice->setNumberOfRetries(1);
             connect(_modbusDevice,&QModbusClient::stateChanged,this,&net_Modbus::onStateChanged);
@@ -554,7 +558,7 @@ void net_Modbus::execute(const net_parameter & p)
         break;
     case NET_ACTIONS::PACK_SIZE:
         break;
-    case NET_ACTIONS::FORNT_RESULT:
+    case NET_ACTIONS::WRITE_RESULT:
         if(_netList.isEmpty() || caller_key == DIRECT_EXEC)
         {
             _lastAction = p.action();
@@ -563,7 +567,7 @@ void net_Modbus::execute(const net_parameter & p)
             p.getValue(NET_PARAS::ALGO_RESULT, algoRes);
             data.append(0x90);
             data.append(static_cast<uint8_t>(algoRes));
-            writeHoldingRegister(FRONT_RESULT_REG,data);
+            writeHoldingRegister(RESULT_REG,data);
             if(caller_key != DIRECT_EXEC)
                 _netList.append(p);
             SP_LOG_INFO("发送算法结果");
@@ -571,7 +575,7 @@ void net_Modbus::execute(const net_parameter & p)
         else
             _netList.append(p);
         break;
-    case NET_ACTIONS::FRONT_STATUS:
+    case NET_ACTIONS::WRITE_HEARTBEAT:
         if(_netList.isEmpty() || caller_key == DIRECT_EXEC)
         {
             _lastAction = p.action();
@@ -581,14 +585,14 @@ void net_Modbus::execute(const net_parameter & p)
             vals.append(data[0]);
             vals.append(data[1]);
             vals.append(data[2]);
-            modbus_write_coils(FRONT_STATUS_REG,3,vals);
+            modbus_write_coils(HEARTBEAT_REG,3,vals);
             if(caller_key != DIRECT_EXEC)
                 _netList.append(p);
         }
         else
             _netList.append(p);
         break;
-    case NET_ACTIONS::FRONT_ALARM:
+    case NET_ACTIONS::WRITE_ALARM:
         if(_netList.isEmpty() || caller_key == DIRECT_EXEC)
         {
             _lastAction = p.action();
@@ -600,19 +604,19 @@ void net_Modbus::execute(const net_parameter & p)
                 quint16 v = (data[0] & (1 << i)) >> i;
                 vals.append(v);
             }
-            modbus_write_coils(FRONT_ALARM_REG,8,vals);
+            modbus_write_coils(ALARM_REG,8,vals);
             if(caller_key != DIRECT_EXEC)
                 _netList.append(p);
         }
         else
             _netList.append(p);
         break;
-    case NET_ACTIONS::READ_FRONT_CMD:
+    case NET_ACTIONS::READ_CMD:
         if(_netList.isEmpty() || caller_key == DIRECT_EXEC)
         {
             _lastAction = p.action();
-            readHoldingRegister(FRONT_CMD_REG,1);
-            //            modbus_read_coils(FRONT_CMD_REG,8);
+            readHoldingRegister(CMD_REG,1);
+            //            modbus_read_coils(CMD_REG,8);
             if(caller_key != DIRECT_EXEC)
                 _netList.append(p);
             SP_LOG_DEBUG("读前道相机命令");
@@ -620,7 +624,7 @@ void net_Modbus::execute(const net_parameter & p)
         else
             _netList.append(p);
         break;
-    case NET_ACTIONS::WRITE_FRONT_CMD:
+    case NET_ACTIONS::WRITE_CMD:
         if(_netList.isEmpty() || caller_key == DIRECT_EXEC)
         {
             _lastAction = p.action();
@@ -637,7 +641,7 @@ void net_Modbus::execute(const net_parameter & p)
                 data.append(0xf0);
                 data.append(1);
             }
-            writeHoldingRegister(FRONT_CMD_REG,data);
+            writeHoldingRegister(CMD_REG,data);
             if(caller_key != DIRECT_EXEC)
                 _netList.append(p);
             SP_LOG_INFO("写前道相机命令");
@@ -645,11 +649,11 @@ void net_Modbus::execute(const net_parameter & p)
         else
             _netList.append(p);
         break;
-    case NET_ACTIONS::FRONT_TRIG:
+    case NET_ACTIONS::READ_TRIG:
         if(_netList.isEmpty() || caller_key == DIRECT_EXEC)
         {
             _lastAction = p.action();
-            readHoldingRegister(FRONT_TRIG_REG,2);
+            readHoldingRegister(TRIG_REG,2);
             if(caller_key != DIRECT_EXEC)
                 _netList.append(p);
             SP_LOG_INFO("读前PLC节拍计数");
@@ -858,14 +862,14 @@ void net_Modbus::reply_ReadCoils()
         sucs = true;
         const QModbusDataUnit unit = reply->result();
         switch (unit.startAddress()) {
-        case REG_ADDR::FRONT_CMD_REG:
+        case REG_ADDR::CMD_REG:
         {
             if(unit.values().count() == 8)
             {
                 quint16 val = 0;//
                 for(int i = 0; i < unit.values().count(); i++)
                     val |= (unit.value(i) << i);
-                res.setValue(NET_RESULTS::NET_RES_FRONT_CMD, val);
+                res.setValue(NET_RESULTS::NET_RES_CMD, val);
                 //            SP_LOG_INFO("val in read cmd:0x" + QString::number(val,16));
                 emit result(res);
             }
@@ -923,10 +927,10 @@ bool net_Modbus::modbus_write_coils(quint16 writeStartAddr, quint16 writeNum, QL
                 }
                 else
                 {
-                    if(_lastAction == NET_ACTIONS::FRONT_ALARM)
-                        res.setValue(NET_RESULTS::NET_RES_FRONT_ALARM, _lastRegAddr);
-                    else if(_lastAction == NET_ACTIONS::FRONT_STATUS)
-                        res.setValue(NET_RESULTS::NET_RES_FRONT_STATUS, _lastRegAddr);
+                    if(_lastAction == NET_ACTIONS::WRITE_ALARM)
+                        res.setValue(NET_RESULTS::NET_RES_ALARM, _lastRegAddr);
+                    else if(_lastAction == NET_ACTIONS::WRITE_HEARTBEAT)
+                        res.setValue(NET_RESULTS::NET_RES_HEARTBEAT, _lastRegAddr);
                     else if(_lastAction == NET_ACTIONS::OPEN_AM_LIGHT)
                         res.setValue(NET_RESULTS::NET_RES_OPEN_AM_LIGHT, _lastRegAddr);
                     else if(_lastAction == NET_ACTIONS::CLOSE_AM_LIGHT)

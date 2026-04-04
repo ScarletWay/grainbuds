@@ -49,7 +49,6 @@ signals:
 
 private:
     PIX _ac_u = { 0 };
-    PIX _bc_u = { 0 };
     PIX _am_u = { 0 };
     FLDA::flda*     _ac = nullptr;
     BLDA::blda*     _am = nullptr;

@@ -19,9 +19,7 @@ namespace Speedpro { namespace Venus { namespace Adapter {
 
 const QMap<int,QString> fn_type_map = {
     { 1,"AM"},
-    { 2,"AC"},
-    { 3,"BC"},
-    { 4,"CRK"}
+    { 2,"AC"}
 };
 
 

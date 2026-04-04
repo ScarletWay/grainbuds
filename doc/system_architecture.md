@@ -70,7 +70,7 @@ Each chain machine passes sticks through its camera one by one. The camera captu
 | 1     | **m** (AM) | Mono-color (backlight) | BLD (blda) | Backlight defect detection     |
 | 2     | **c** (AC) | Color (frontlight)     | FLD (flda) | Frontlight defect detection    |
 
-The two images alternate: every camera frame callback toggles between AM and AC via the `_isMeetFLD` flag in `GrainBudsController`.
+The two images alternate: every camera frame callback toggles between AM and AC via the `_isMeetFLD` flag in `ChainController`.
 
 ### Per-Stick Processing Flow
 
@@ -116,7 +116,7 @@ The two images alternate: every camera frame callback toggles between AM and AC 
                         ▼
               ┌─────────────────────┐
               │  Send via Modbus TCP │
-              │  (FORNT_RESULT)      │
+              │  (WRITE_RESULT)      │
               │  → ChainLeft/Right   │
               │    PLC               │
               └─────────────────────┘
@@ -162,43 +162,57 @@ When both the AM result and AC result are available for a stick (both `_amlvlLis
 ### 4.1 GUI Layer (MainWindow)
 - **mainwindow.cpp / .h / .ui** — Single window with **two camera panels** (`CameraPanel _panels[2]`), one for Left and one for Right.
 - Each `CameraPanel` holds UI widget pointers: image label (`imglbl`), position label, income/good/rate counters, message log, and reset button.
+- MainWindow creates a single `GrainBudsController` (the "general") and connects to its `CameraSource`-tagged signals. It does **not** create controllers or threads directly.
 - Camera frames are displayed on the corresponding `imglbl` via `handleShowImage()`, converting raw Bayer data to RGB using OpenCV.
-- Display modes: No image / Trigger image / Algo image / All algo images.
 
-### 4.2 Controller Layer (GrainBudsController)
-- One `GrainBudsController` instance per chain, each running on its own `QThread`.
+### 4.2 General Controller (GrainBudsController)
+- **grainbudscontroller.cpp / .h** — Singleton "general" that lives on the **main thread**.
+- Creates and owns **two `ChainController` instances** (Left / Right), each on its own `QThread`.
+- Manages the **BlindGrab PLC** via a dedicated `net_module` (Modbus TCP). Writes process parameters on product type change; polls chain machine settings every 10 seconds to detect external PLC changes. Changes are recorded to the `.spm` file.
+- Owns the **UDP Discovery** (`net_udp`) thread that discovers all 3 PLCs on the network.
+- **Bridges chain ↔ MainWindow**: forwards each `ChainController` signal (e.g. `newMessage`, `stickLevel`, `newFrame`, `plcOnlineChanged`) to MainWindow by re-emitting with a `CameraSource` tag.
+- Broadcasts `algoInit` signal down to both chains when the product type changes.
+- Exposes `chainController(CameraSource)` for direct access to a chain (e.g. for `setTriggerHW`).
+
+### 4.3 Chain Controller (ChainController)
+- **chaincontroller.cpp / .h** — One instance per chain, running on its own `QThread`.
 - Constructed with `CameraSource` enum: `CAM_LEFT (0)` or `CAM_RIGHT (1)`.
 - Owns two `algoAdapter` instances (`algo_ac` for FLD, `algo_am` for BLD), each on its own thread.
-- Owns a `net_module` for Modbus TCP communication with **its chain PLC** (ChainLeft or ChainRight). Algorithm results, heartbeat, and alarms are sent to the chain PLC.
-- A separate `net_module` instance communicates with the **BlindGrab PLC**. The app writes process parameters on product type change, and a **10-second background polling timer** continuously reads chain machine settings (slaveAddr, contDefCnt, camOffsetCnt) to detect external changes. When changes are detected, they are recorded to the `.spm` file.
+- Owns a `net_module` for Modbus TCP communication with **its chain PLC** (ChainLeft or ChainRight). Selects the correct PLC IP/port based on its `CameraSource`. Algorithm results, heartbeat, and alarms are sent to the chain PLC.
 - Manages image queues (`_amImgList`, `_acImgList`) and result queues (`_amlvlList`, `_aclvlList`).
 - Handles camera initialization, trigger management, exposure adjustment, and alarm detection.
+- Has **no knowledge of BlindGrab** — that concern is entirely in `GrainBudsController`.
 
-### 4.3 Adapter Layer
+### 4.4 Adapter Layer
 - **algoadapter.cpp / .h** — Wraps the algorithm libraries (FLD/BLD). Each adapter runs `callAlgo()` on its own thread and emits `resultReady` with a `GrainBudsResult`.
 - **net_adapter/** — Network modules:
-  - `net_modbus` — Modbus TCP client for PLC communication. **3 instances** are created:
-    - **ChainLeft**: sends algo results, heartbeat, alarms; reads commands from ChainLeft PLC.
-    - **ChainRight**: sends algo results, heartbeat, alarms; reads commands from ChainRight PLC.
-    - **BlindGrab**: writes process parameters on product type change; reads chain machine settings every 10 seconds to detect PLC-side changes.
-  - `net_udp` — UDP for device discovery (shared, discovers all 3 PLCs).
-  - `net_ftpuploader` — FTP upload for saving images.
+  - `net_modbus` — Modbus TCP client for PLC communication. **3 instances** are created (one per PLC):
+    - **ChainLeft**: owned by `ChainController(CAM_LEFT)` — sends algo results, heartbeat, alarms; reads commands from ChainLeft PLC.
+    - **ChainRight**: owned by `ChainController(CAM_RIGHT)` — sends algo results, heartbeat, alarms; reads commands from ChainRight PLC.
+    - **BlindGrab**: owned by `GrainBudsController` (the general) — writes process parameters on product type change; reads chain machine settings every 10 seconds to detect PLC-side changes.
+  - `net_udp` — UDP for device discovery, owned by `GrainBudsController` (discovers all 3 PLCs).
 
-### 4.4 Algorithm / Core Layer
+### 4.5 Algorithm / Core Layer
 - **algo/** — Precompiled algorithm shared libraries (`libalgo.so`, `libkfs_bld.so`, `libkfs_fld.so`).
 - `ALGO_TYPE::AM` (Mono-color / backlight) → BLD algorithm (`blda`)
 - `ALGO_TYPE::AC` (Color / frontlight) → FLD algorithm (`flda`)
 - Each algorithm processes a single frame and returns a `GrainBudsResult` containing: type, defect code, level, dimensions, and detailed feature results (`RES`).
 
-### 4.5 Configuration & Utilities
+### 4.6 License System
+- See [Feature 2: License System](feature2-license-system.md) for detailed design.
+- **LicenseManager** — validates license codes (SHA-256, machine-id-short binding), tracks expiry via `grainbuds.ini`.
+- **LicenseDialog** — non-closable activation window shown when no valid license exists.
+- **LicenseTimeGuard** — background worker that detects system clock tampering via timestamped runtime file (`.sp_calib.dat`).
+
+### 4.7 Configuration & Utilities
 - **grainbuds.ini** — Application settings (camera config, network, save options).
 - **algo.ini** — Algorithm parameters.
-- **`.spm` file** — Product type configuration package (zip archive containing JSON). Stores algo parameters and chain machine settings per product type. Updated by the BlindGrab background worker when PLC settings change.
+- **`.spm` file** — Product type configuration package (a zip archive with `.spm` extension, containing a JSON file). Each entry defines a product type name, algo parameters, and chain machine settings (e.g. slaveAddr, contDefCnt, camOffsetCnt). The BlindGrab background worker updates this file when it detects PLC-side setting changes. See [Feature 1: AlgoType Combobox](feature1-algotype-combobox.md) for full `.spm` format and loading logic.
 - **venus_common/** — Shared utilities: singleton, AES encryption, global settings, object factory.
 - **GrainBudsSetting** — Singleton that provides runtime access to all INI settings.
 
-### 4.6 External Libraries
-- **libs/log4qt/** — Logging framework.
+### 4.8 External Libraries
+- **libs/log4qt/** — Log4Qt logging framework (Qt port of Apache Log4j). Provides hierarchical loggers, multiple appender targets (console, file, rolling file), and configurable log levels. Used throughout the application for structured logging.
 - **gxView/** — Galaxy camera SDK headers (GxIAPI, DxImageProc).
 - **OpenCV** — Image format conversion (Bayer → RGB/Grayscale).
 
@@ -210,7 +224,6 @@ When both the AM result and AC result are available for a stick (both `_amlvlLis
 | App ↔ ChainLeft PLC       | Modbus TCP    | Bidirectional    | Send algo results, heartbeat, alarms; read commands |
 | App ↔ ChainRight PLC      | Modbus TCP    | Bidirectional    | Send algo results, heartbeat, alarms; read commands |
 | App ↔ BlindGrab PLC       | Modbus TCP    | Bidirectional    | Write process params on product change; read chain machine settings (10s poll) |
-| App → FTP Server           | FTP           | App → Server     | Upload defect images for archival          |
 
 All 3 Modbus connections are independent master instances with their own `QModbusTcpClient`, IP, port, and slave address.
 
@@ -220,30 +233,28 @@ All 3 Modbus connections are independent master instances with their own `QModbu
 ┌─────────────────────────────────────────────────────────────┐
 │  Main Thread (GUI)                                          │
 │  └─ MainWindow                                              │
-│      ├─ CameraPanel[LEFT]                                   │
-│      └─ CameraPanel[RIGHT]                                  │
+│      ├─ CameraPanel[LEFT]  (UI only, no controller)         │
+│      ├─ CameraPanel[RIGHT] (UI only, no controller)         │
+│      └─ GrainBudsController ("general", lives on main thread)│
+│          ├─ BlindGrab net_module → own thread                │
+│          │   └─ Write params / Read settings (10s poll)      │
+│          ├─ UDP Discovery (net_udp) → finds all 3 PLCs      │
+│          ├─ owns ChainController[LEFT]  → chain thread       │
+│          └─ owns ChainController[RIGHT] → chain thread       │
 ├─────────────────────────────────────────────────────────────┤
-│  Controller Thread (Left)                                   │
-│  └─ GrainBudsController(CAM_LEFT)                           │
+│  Chain Thread (Left)                                        │
+│  └─ ChainController(CAM_LEFT)                               │
 │      ├─ Camera callback → handleNewImage                    │
 │      ├─ Modbus TCP ChainLeft (net_module) → own thread      │
 │      ├─ algo_am (BLD) → own thread                          │
 │      └─ algo_ac (FLD) → own thread                          │
 ├─────────────────────────────────────────────────────────────┤
-│  Controller Thread (Right)                                  │
-│  └─ GrainBudsController(CAM_RIGHT)                          │
+│  Chain Thread (Right)                                       │
+│  └─ ChainController(CAM_RIGHT)                              │
 │      ├─ Camera callback → handleNewImage                    │
 │      ├─ Modbus TCP ChainRight (net_module) → own thread     │
 │      ├─ algo_am (BLD) → own thread                          │
 │      └─ algo_ac (FLD) → own thread                          │
-├─────────────────────────────────────────────────────────────┤
-│  BlindGrab Thread                                           │
-│  └─ Modbus TCP BlindGrab (net_module) → own thread          │
-│      └─ Write process params / Read chain settings (10s)    │
-├─────────────────────────────────────────────────────────────┤
-│  Background Threads (shared)                                │
-│  ├─ FTP Uploader                                            │
-│  └─ UDP Discovery (finds all 3 PLCs)                        │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -276,19 +287,28 @@ The controller monitors for anomalies and sends alarm codes to the PLC via Modbu
 ```mermaid
 classDiagram
     class MainWindow {
+        -GrainBudsController* _controller
         -CameraPanel _panels[2]
-        +initController(panel, camSource)
+        +initController()
         +handleShowImage(src, pFrame)
         +handleGetAlgoResult(src, result)
     }
     class CameraPanel {
         +CameraSource source
-        +GrainBudsController* controller
         +QLabel* imglbl
         +int totalcnt
         +int goodcnt
     }
     class GrainBudsController {
+        -ChainController* _chains[2]
+        -QThread* _chainThreads[2]
+        -net_module* _netBlindGrab
+        +init()
+        +resetStatus()
+        +sendBlindGrabParam(data)
+        +chainController(src) ChainController*
+    }
+    class ChainController {
         -CameraSource _cameraSource
         -algoAdapter* algo_ac
         -algoAdapter* algo_am
@@ -300,6 +320,7 @@ classDiagram
         +init()
         +handleNewImage(pFrame)
         +getAlgoResult(result)
+        +resetStatus()
     }
     class algoAdapter {
         -ALGO_TYPE _algoType
@@ -321,13 +342,14 @@ classDiagram
         +float width
     }
 
-    MainWindow "1" *-- "2" CameraPanel
-    CameraPanel "1" --> "1" GrainBudsController
-    GrainBudsController "1" *-- "2" algoAdapter : algo_am, algo_ac
-    GrainBudsController "1" *-- "1" net_module : Chain PLC (Modbus TCP)
-    GrainBudsController ..> net_module : BlindGrab PLC (Modbus TCP)
+    MainWindow "1" *-- "1" GrainBudsController : _controller
+    MainWindow "1" *-- "2" CameraPanel : UI panels
+    GrainBudsController "1" *-- "2" ChainController : _chains[LEFT, RIGHT]
+    GrainBudsController "1" *-- "1" net_module : BlindGrab PLC (Modbus TCP)
+    ChainController "1" *-- "2" algoAdapter : algo_am, algo_ac
+    ChainController "1" *-- "1" net_module : Chain PLC (Modbus TCP)
     algoAdapter ..> GrainBudsResult : emits resultReady
-    GrainBudsController ..> GrainBudsResult : combines AM+AC
+    ChainController ..> GrainBudsResult : combines AM+AC
 ```
 
 ## 10. Full Data Flow Summary
@@ -340,7 +362,7 @@ Camera captures frame (hardware trigger from PLC)
         │
         ▼ OnFrameCallbackFun → newFrame signal
         │
-Controller.handleNewImage()
+ChainController.handleNewImage()
         │
         ├──► Frame 1 (m/AM): mono-color image → _amImgList → algo_am (BLD thread)
         │                                                        │
@@ -360,16 +382,16 @@ Controller.handleNewImage()
 Both results ready → combine: worse quality + direction → final level (0-6)
         │
         ├──► Modbus TCP → ChainLeft/ChainRight PLC (sorting command + head direction)
-        ├──► MainWindow (update statistics: income, good, rate)
-        ├──► FTP/HTTP (upload images and telemetry if configured)
+        ├──► ChainController emits stickLevel → GrainBudsController forwards → MainWindow (update statistics)
         └──► Log (stick level + algo details)
 
 BlindGrab data flow (parallel, independent):
 
 1. User changes product type via combobox:
-   App ──► BlindGrab PLC writes chain machine settings (slaveAddr, contDefCnt, camOffsetCnt)
+   MainWindow → GrainBudsController.sendBlindGrabParam()
+   GrainBudsController ──► BlindGrab PLC writes chain machine settings (slaveAddr, contDefCnt, camOffsetCnt)
 
-2. Background worker (10-second polling):
+2. Background worker (10-second polling, in GrainBudsController):
    App reads chain machine settings from BlindGrab PLC
    If values differ from current .spm entry:
      - If values match a different known product type → switch combobox (triggers full product switch)

@@ -115,7 +115,24 @@ void LicenseTimeGuard::stop()
 
 void LicenseTimeGuard::writeCurrentTime()
 {
-    writeTimeToFile(QDateTime::currentDateTime());
+    QDateTime now = QDateTime::currentDateTime();
+
+    // Runtime tampering check: detect if clock moved backwards since last write
+    QDateTime lastRecorded = readLastRecordedTime();
+    if (lastRecorded.isValid()) {
+        qint64 drift = now.secsTo(lastRecorded);
+        if (drift > TIME_DRIFT_TOLERANCE_SECS) {
+            qWarning() << "LicenseTimeGuard: runtime time tampering detected —"
+                       << "system time" << now << "is" << drift
+                       << "seconds behind last recorded" << lastRecorded;
+            _timeTampered = true;
+            _timer->stop();
+            emit timeTamperingDetected();
+            return;
+        }
+    }
+
+    writeTimeToFile(now);
 }
 
 QDateTime LicenseTimeGuard::readLastRecordedTime() const

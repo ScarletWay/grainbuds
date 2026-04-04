@@ -9,7 +9,6 @@
 #ifndef NET_FACTORY_H
 #define NET_FACTORY_H
 
-#include "net_ftpuploader.h"
 #include "net_modbus.h"
 #include "net_udp.h"
 
@@ -18,7 +17,6 @@ namespace Speedpro { namespace Venus { namespace Adapter {
 enum NET_ADAPTER_TYPE
 {
     NET_ADAPTER_DEFAULT = 0,
-    FTPUPLOADER = 1,
     MODBUS = 2,
     UDP = 3,
 };

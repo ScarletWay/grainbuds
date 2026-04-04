@@ -37,7 +37,7 @@ void net_result::setValue(NET_RESULTS _i, PackStatInfo r_)
 
 void net_result::getValue(NET_RESULTS _i, uint16_t & r_) const
 {
-    if (hasContent(_i, NET_RESULTS::NET_RES_FRONT_CMD) || hasContent(_i, NET_RESULTS::NET_RES_DEV_ADDR))
+    if (hasContent(_i, NET_RESULTS::NET_RES_CMD) || hasContent(_i, NET_RESULTS::NET_RES_DEV_ADDR))
     {
         r_ = _uint16Res;
     }
@@ -51,7 +51,7 @@ void net_result::setValue(NET_RESULTS _i, uint16_t v_)
 
 void net_result::getValue(NET_RESULTS _i, uint32_t & r_) const
 {
-    if (hasContent(_i, NET_RESULTS::NET_RES_FRONT_TRIG) || hasContent(_i, NET_RESULTS::NET_RES_READ_TIMEOUT) || hasContent(_i, NET_RESULTS::NET_RES_WRITE_TIMEOUT))
+    if (hasContent(_i, NET_RESULTS::NET_RES_TRIG) || hasContent(_i, NET_RESULTS::NET_RES_READ_TIMEOUT) || hasContent(_i, NET_RESULTS::NET_RES_WRITE_TIMEOUT))
     {
         r_ = _uint32Res;
     }

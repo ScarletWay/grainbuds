@@ -22,9 +22,6 @@ net_Factory::~net_Factory()
 net_adapter * net_Factory::makeNetAdapterInstance(NET_ADAPTER_TYPE code_)
 {
     switch (code_) {
-    case NET_ADAPTER_TYPE::FTPUPLOADER:
-        _currentAdapter = new net_FtpUploader();
-        break;
     case NET_ADAPTER_TYPE::MODBUS:
         _currentAdapter = new net_Modbus(PLC_TYPE::PACK);
         break;

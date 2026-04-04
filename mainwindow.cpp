@@ -17,11 +17,6 @@
 #include <QComboBox>
 
 
-int MainWindow::_frontTrigCnt = 0;
-int MainWindow::_backTrigCnt = 0;
-int MainWindow::_faInpFrmCnt = 0;
-int MainWindow::_fbInpFrmCnt = 0;
-
 extern char * VERSION;
 extern std::atomic_flag isbusy;
 
@@ -124,13 +119,28 @@ MainWindow::MainWindow(LicenseTimeGuard *timeGuard, LicenseManager *licenseManag
     _panels[CAM_RIGHT].txt_spMsg = ui->txt_spMsg_right;
     _panels[CAM_RIGHT].btnReset = ui->btnReset_right;
 
-    // Initialize both controllers (skip if time tampering or license invalid)
+    // Connect runtime time-tampering detection to stop inspection
+    if (_timeGuard) {
+        connect(_timeGuard, &LicenseTimeGuard::timeTamperingDetected, this, [this]() {
+            if (_controller) {
+                _controller->deleteLater();
+                _controller = nullptr;
+            }
+            ui->lbl_license->setStyleSheet("color: red; font-weight: bold;");
+            ui->lbl_license->setText(QStringLiteral("License: 异常"));
+            for (int i = 0; i < 2; ++i) {
+                if (_panels[i].txt_spMsg)
+                    _panels[i].txt_spMsg->append(TEXT_LOG(QStringLiteral("系统时间异常，检测已停止")));
+            }
+        });
+    }
+
+    // Initialize controller (skip if time tampering or license invalid)
     if (!_timeGuard || !_timeGuard->isTimeTampered()) {
         LicenseManager::LicenseStatus st = _licenseManager ? _licenseManager->checkLicense()
                                                            : LicenseManager::Invalid;
         if (st == LicenseManager::Valid || st == LicenseManager::Forever) {
-            initController(_panels[CAM_LEFT], CAM_LEFT);
-            initController(_panels[CAM_RIGHT], CAM_RIGHT);
+            initController();
             // Start time guard only after license is confirmed valid
             if (_timeGuard)
                 _timeGuard->start();
@@ -160,35 +170,26 @@ MainWindow::MainWindow(LicenseTimeGuard *timeGuard, LicenseManager *licenseManag
     // fourth, init UI
     initUI();
 
-    // Initialize BlindGrab PLC and AlgoType combobox
-    initBlindGrabPlc();
+    // Initialize AlgoType combobox
     initAlgoTypeCombobox();
 
     picData8bit = new char[SIZE];
 
-    _url.setScheme("ftp");
-    _url.setPort(21);
 
-    _nam = new QNetworkAccessManager();
-    connect(_nam, &QNetworkAccessManager::finished, this, &MainWindow::uploadDone);
-
-    // Set FTP settings
-    QString ip = SP_GRAINBUDS_FTP_IP;
-    QString user = SP_GRAINBUDS_FTP_USER;
-    QString pass = SP_GRAINBUDS_FTP_PASSWD;
-    _url.setHost(ip);
-    _url.setUserName(user);
-    _url.setPassword(pass);
 
     ver.append("version:" + QString(VERSION));
     ui->lbl_ver->setText(ver.join("\n"));
 
     if(!SP_VENUS_GRAINBUDS_SETTING_INSTANCE.isAutoTrig() && (!_timeGuard || !_timeGuard->isTimeTampered()))
     {
-        // Set hardware trigger for both controllers (only if controllers were initialized)
-        for(int i = 0; i < 2; ++i)
-            if (_panels[i].controller)
-                QMetaObject::invokeMethod(_panels[i].controller, "setTriggerHW", Qt::QueuedConnection);
+        // Set hardware trigger for both chains (only if controller was initialized)
+        if (_controller) {
+            for(int i = 0; i < 2; ++i) {
+                ChainController * chain = _controller->chainController(static_cast<CameraSource>(i));
+                if (chain)
+                    QMetaObject::invokeMethod(chain, "setTriggerHW", Qt::QueuedConnection);
+            }
+        }
     }
 
     setWindowTitle("grainbuds_dual");
@@ -197,47 +198,45 @@ MainWindow::MainWindow(LicenseTimeGuard *timeGuard, LicenseManager *licenseManag
     showLicenseWindow();
 }
 
-void MainWindow::initController(CameraPanel & panel, CameraSource camSource)
+void MainWindow::initController()
 {
-    panel.controller = new GrainBudsController(camSource);
-    panel.tcontroller = new QThread();
-    panel.controller->moveToThread(panel.tcontroller);
+    _controller = new GrainBudsController(this);
 
-    CameraSource src = panel.source;
-
-    connect(panel.tcontroller, &QThread::started, panel.controller, &GrainBudsController::init);
-
-    connect(panel.controller, &GrainBudsController::newMessage, this, [this, src](GRAINBUDS_MSGCODE code, const QString & msg) {
+    // Forward chain signals to MainWindow handlers
+    connect(_controller, &GrainBudsController::newMessage, this, [this](CameraSource src, GRAINBUDS_MSGCODE code, const QString & msg) {
         handleNewMessage(src, code, msg);
     });
-    connect(panel.controller, &GrainBudsController::algoResult, this, [this, src](const GrainBudsResult & r) {
-        handleGetAlgoResult(src, r);
-    });
-    connect(panel.controller, &GrainBudsController::syncClock, this, [this, src](int redun, int fpga) {
-        handleSyncClock(src, redun, fpga);
-    });
-    connect(panel.controller, &GrainBudsController::newTrig, this, [this, src](unsigned int * am, unsigned int * ac, unsigned int * bc) {
-        handleInterrupted(src, am, ac, bc);
-    });
-    connect(panel.controller, &GrainBudsController::stickLevel, this, [this, src](int lvl) {
+    connect(_controller, &GrainBudsController::stickLevel, this, [this](CameraSource src, int lvl) {
         handleSticklvl(src, lvl);
     });
-    connect(panel.controller, &GrainBudsController::plcOnlineChanged, this, [this, src](bool connected) {
+    connect(_controller, &GrainBudsController::plcOnlineChanged, this, [this](CameraSource src, bool connected) {
         QLabel *lbl = (src == CAM_LEFT) ? ui->lbl_plcStatus_left : ui->lbl_plcStatus_right;
         lbl->setStyleSheet(connected ? "color: green;" : "color: red;");
     });
-    connect(this, &MainWindow::algoInit, panel.controller, &GrainBudsController::algoInit);
-    connect(panel.controller, &GrainBudsController::newFrame, this, [this, src](GX_FRAME_CALLBACK_PARAM & pf) {
+    connect(this, &MainWindow::algoInit, _controller, &GrainBudsController::algoInit);
+    connect(_controller, &GrainBudsController::newFrame, this, [this](CameraSource src, GX_FRAME_CALLBACK_PARAM & pf) {
         handleShowImage(src, pf);
     });
 
-    // Only LEFT controller manages BlindGrab PLC - connect its param read signal
-    if (camSource == CAM_LEFT) {
-        connect(panel.controller, &GrainBudsController::blindGrabParamRead,
-                this, &MainWindow::handleBlindGrabParamRead);
-    }
+    // BlindGrab PLC signals
+    connect(_controller, &GrainBudsController::blindGrabParamRead,
+            this, &MainWindow::handleBlindGrabParamRead);
+    connect(_controller, &GrainBudsController::blindGrabReady,
+            this, [this]() {
+        ui->cmb_algoType->setEnabled(true);
+        for (int i = 0; i < 2; ++i) {
+            if (_panels[i].txt_spMsg)
+                _panels[i].txt_spMsg->append(TEXT_LOG("盲抓PLC就绪"));
+        }
+    });
+    connect(_controller, &GrainBudsController::blindGrabConnectedChanged,
+            this, [this](bool connected) {
+        _blindGrabConnected = connected;
+        ui->lbl_plcStatus_blindGrab->setStyleSheet(connected ? "color: green;" : "color: red;");
+    });
 
-    panel.tcontroller->start();
+    // Use queued invocation so init() runs after event loop starts
+    QMetaObject::invokeMethod(_controller, "init", Qt::QueuedConnection);
 }
 
 MainWindow::~MainWindow()
@@ -262,15 +261,10 @@ void MainWindow::handleNewMessage(CameraSource src, GRAINBUDS_MSGCODE code, cons
     CameraPanel & panel = panelFor(src);
     switch (code) {
     case GRAINBUDS_MSGCODE::CCD_CONFIG_VAL:
-        panel.status = msg;
         break;
     case GRAINBUDS_MSGCODE::ALGO_INIT_SUCCESS:
         break;
     case GRAINBUDS_MSGCODE::RESET_SYSTEM:
-        panel.isMeetFrontFLD = false;
-        panel.isMeetBackFLD = false;
-        _frontTrigCnt = 0;
-        _backTrigCnt = 0;
         break;
     default:
         break;
@@ -362,18 +356,19 @@ void MainWindow::onLicenseActivated()
     }
     updateLicenseLabel();
 
-    // Start controllers and time guard now that license is valid
+    // Start controller and time guard now that license is valid
     if (!_timeGuard || !_timeGuard->isTimeTampered()) {
         if (_timeGuard)
             _timeGuard->start();
-        if (!_panels[CAM_LEFT].controller)
-            initController(_panels[CAM_LEFT], CAM_LEFT);
-        if (!_panels[CAM_RIGHT].controller)
-            initController(_panels[CAM_RIGHT], CAM_RIGHT);
+        if (!_controller)
+            initController();
 
-        if (!SP_VENUS_GRAINBUDS_SETTING_INSTANCE.isAutoTrig()) {
-            for (int i = 0; i < 2; ++i)
-                QMetaObject::invokeMethod(_panels[i].controller, "setTriggerHW", Qt::QueuedConnection);
+        if (!SP_VENUS_GRAINBUDS_SETTING_INSTANCE.isAutoTrig() && _controller) {
+            for (int i = 0; i < 2; ++i) {
+                ChainController * chain = _controller->chainController(static_cast<CameraSource>(i));
+                if (chain)
+                    QMetaObject::invokeMethod(chain, "setTriggerHW", Qt::QueuedConnection);
+            }
         }
     }
 }
@@ -450,78 +445,6 @@ bool MainWindow::isConnectedToNetwork()
 }
 
 
-void MainWindow::handleInterrupted(CameraSource src, unsigned int * ptr_am, unsigned int* ptr_ac, unsigned int* ptr_bc)
-{
-    Q_UNUSED(src);
-    Q_UNUSED(ptr_am);
-    Q_UNUSED(ptr_ac);
-    Q_UNUSED(ptr_bc);
-    // Image handling is done via newFrame signal path now
-}
-
-void MainWindow::uploadDone(QNetworkReply * reply)
-{
-    if(!reply->error())
-    {
-        reply->deleteLater();
-    }
-    else
-    {
-        _ftpStatus = reply->errorString();
-        reply->deleteLater();
-    }
-    SP_LOG_INFO("save image reply released!");
-}
-
-void MainWindow::uploadProgress(qint64 bsent, qint64 btotal)
-{
-    if (bsent == btotal)
-        --_bufferedCount;
-    _ftpStatus = QString("ftp progress:%1%").arg(QString::number(100.0 * bsent / btotal,'f', 2));
-}
-
-void MainWindow::handleSyncClock(CameraSource src, int redun_, int fpga)
-{
-    CameraPanel & panel = panelFor(src);
-    panel.redunCnt = redun_;
-    panel.redunCntFPGA = fpga;
-    panel.signalCnt = -1;
-    _frontTrigCnt = 0;
-    _backTrigCnt = 0;
-
-    panel.secondTimeCallalgo = false;
-    panel.isAlgoSkiped = false;
-    panel.isAlgoFinish = true;
-    panel.algoImgCap = false;
-    panel.fpgaImgCap = false;
-    SP_LOG_INFO("MainWindow algo redun:" + QString::number(redun_) + "  FPGA redun:" + QString::number(fpga));
-}
-
-void MainWindow::handleGetAlgoResult(CameraSource src, const GrainBudsResult & v_)
-{
-    Q_UNUSED(src);
-    Q_UNUSED(v_);
-}
-
-void MainWindow::generateStatus(CameraPanel & panel)
-{
-    panel.status = QString("Black:0x%1,Expo:%2,Gain:%3,LevelTran:0x%4").arg(_darkCorner,0, 16 )
-            .arg(_expoTime).arg(_gain).arg(_levelTran,0,16);
-    if(_saveOption != SAVE_FILE_OPTION::NO_FILE && !_isSaveLocal)
-        panel.status = panel.status + ";" + _ftpStatus;
-}
-
-
-void MainWindow::on_btn_reboot_clicked()
-{
-    QString program = QApplication::applicationFilePath();
-    QStringList arguments = QApplication::arguments();
-    QString workingDirectory = QDir::currentPath();
-    QProcess::startDetached(program, arguments, workingDirectory);
-    QApplication::exit();
-}
-
-
 void MainWindow::handleShowImage(CameraSource src, GX_FRAME_CALLBACK_PARAM &pf)
 {
     CameraPanel & panel = panelFor(src);
@@ -561,6 +484,15 @@ void MainWindow::handleShowImage(CameraSource src, GX_FRAME_CALLBACK_PARAM &pf)
     QImage objImgScaled = image.scaled(panel.imglbl->width(), panel.imglbl->height(), Qt::IgnoreAspectRatio, Qt::FastTransformation);
     panel.imglbl->setPixmap(QPixmap::fromImage(objImgScaled));
     SP_LOG_INFO("show img end");
+}
+
+void MainWindow::on_btn_reboot_clicked()
+{
+    QString program = QApplication::applicationFilePath();
+    QStringList arguments = QApplication::arguments();
+    QString workingDirectory = QDir::currentPath();
+    QProcess::startDetached(program, arguments, workingDirectory);
+    QApplication::exit();
 }
 
 bool MainWindow::isDirExist(QString fullPath)
@@ -633,19 +565,6 @@ void MainWindow::updateOutput()
     }
 }
 
-void MainWindow::initBlindGrabPlc()
-{
-    _blindGrabModbus = new net_module(NET_ADAPTER_TYPE::MODBUS, QThread::Priority::TimeCriticalPriority);
-    connect(_blindGrabModbus, &net_module::result, this, &MainWindow::handleBlindGrabResult);
-    connect(this, &MainWindow::executeBlindGrabData, _blindGrabModbus, &net_module::execute);
-    connect(_blindGrabModbus, &net_module::connectState, this, &MainWindow::blindGrabConnectState);
-
-    // Timer for polling BlindGrab PLC ready signal after param write
-    _blindGrabReadyTimer = new QTimer(this);
-    _blindGrabReadyTimer->setInterval(200);
-    connect(_blindGrabReadyTimer, &QTimer::timeout, this, &MainWindow::pollBlindGrabReady);
-}
-
 void MainWindow::initAlgoTypeCombobox()
 {
     _spmLoader = new SpmLoader(this);
@@ -708,10 +627,8 @@ void MainWindow::onAlgoTypeChanged(int index)
     }
 
     // Reset controller status (clear result queues, image queues, counters)
-    for (int i = 0; i < 2; ++i) {
-        if (_panels[i].controller)
-            _panels[i].controller->resetStatus();
-    }
+    if (_controller)
+        _controller->resetStatus();
 
     // Reinit algos with new parameters
     emit algoInit();
@@ -728,8 +645,6 @@ void MainWindow::onAlgoTypeChanged(int index)
 void MainWindow::sendChainMachineSettings(const QJsonObject &settings)
 {
     // Encode chainMachineSettings as register data for BlindGrab PLC
-    // Format: each JSON key-value is written as consecutive 16-bit holding registers
-    // starting at BLINDGRAB_PARAM_REG (0x4000)
     QByteArray data;
 
     // Pack settings into register data (each value as 16-bit big-endian)
@@ -745,50 +660,9 @@ void MainWindow::sendChainMachineSettings(const QJsonObject &settings)
     data.append(static_cast<char>((camOffsetCnt >> 8) & 0xFF));
     data.append(static_cast<char>(camOffsetCnt & 0xFF));
 
-    net_parameter netp(NET_ACTIONS::WRITE_BLINDGRAB_PARAM, CALLER::PROC_CTL);
-    netp.setValue(NET_PARAS::BLINDGRAB_DATA, data);
-    emit executeBlindGrabData(netp);
-
-    // Start polling for PLC ready after writing params
-    _blindGrabReadyTimer->start();
-}
-
-void MainWindow::handleBlindGrabResult(const net_result &r)
-{
-    if (r.hasContent(NET_RESULTS::NET_RES_FRONT_CMD)) {
-        // BlindGrab PLC ready register: b[0] = 1 means ready
-        uint16_t val = 0;
-        r.getValue(NET_RESULTS::NET_RES_FRONT_CMD, val);
-        if (val & 0x01) {
-            // PLC is ready - re-enable the combobox
-            _blindGrabReadyTimer->stop();
-            ui->cmb_algoType->setEnabled(true);
-            for (int i = 0; i < 2; ++i) {
-                if (_panels[i].txt_spMsg)
-                    _panels[i].txt_spMsg->append(TEXT_LOG("盲抓PLC就绪"));
-            }
-        }
-    }
-    if (r.hasContent(NET_RESULTS::NET_RES_WRITE_TIMEOUT) || r.hasContent(NET_RESULTS::NET_RES_READ_TIMEOUT)) {
-        SP_LOG_WARN("BlindGrab PLC communication timeout");
-    }
-}
-
-void MainWindow::blindGrabConnectState(bool connected)
-{
-    _blindGrabConnected = connected;
-    ui->lbl_plcStatus_blindGrab->setStyleSheet(connected ? "color: green;" : "color: red;");
-    if (connected) {
-        SP_LOG_INFO("BlindGrab PLC connected");
-    } else {
-        SP_LOG_WARN("BlindGrab PLC disconnected");
-    }
-}
-
-void MainWindow::pollBlindGrabReady()
-{
-    net_parameter netp(NET_ACTIONS::READ_BLINDGRAB_READY, CALLER::PROC_CTL);
-    emit executeBlindGrabData(netp);
+    // Send via general controller's BlindGrab connection
+    if (_controller)
+        _controller->sendBlindGrabParam(data);
 }
 
 void MainWindow::handleBlindGrabParamRead(const QByteArray &plcData)

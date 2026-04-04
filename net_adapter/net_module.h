@@ -33,6 +33,7 @@ class net_module : public ThreadableObject
 
 public:
     explicit net_module(NET_ADAPTER_TYPE, QThread::Priority p = QThread::Priority::TimeCriticalPriority);
+    explicit net_module(NET_ADAPTER_TYPE, const QString &ip, int port, QThread::Priority p = QThread::Priority::TimeCriticalPriority);
     ~net_module();
 
 public slots:

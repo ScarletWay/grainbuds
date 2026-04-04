@@ -6,8 +6,11 @@ Add a license validation system. A label at the top-right of the window shows re
 ## Algorithm
 
 ### License Code Generation (issuer side)
+
+> **Note:** `machine_id_short` is the **first 8 characters** of `/etc/machine-id`, uppercased. Only the short form is used for license binding — not the full machine-id.
+
 ```
-input_string = machine_id + "SPXM" + expire_days_string
+input_string = machine_id_short + "SPXM" + expire_days_string
 hash = SHA256(input_string)
 license_code = UPPER(first 8 characters of hex(hash))
 ```
@@ -19,12 +22,12 @@ Where `expire_days_string` is one of:
 ### License Code Validation (application side)
 ```
 for days = 1 to 720:
-    candidate = UPPER(first8HexChars(SHA256(machine_id + "SPXM" + QString::number(days) + "Days")))
+    candidate = UPPER(first8HexChars(SHA256(machine_id_short + "SPXM" + QString::number(days) + "Days")))
     if candidate == UPPER(user_input_license_code):
         expire_date = activation_date + days
         → VALID (days-limited)
 
-candidate = UPPER(first8HexChars(SHA256(machine_id + "SPXM" + "FOREVERSPLIC")))
+candidate = UPPER(first8HexChars(SHA256(machine_id_short + "SPXM" + "FOREVERSPLIC")))
 if candidate == UPPER(user_input_license_code):
     → VALID (forever)
 
@@ -84,7 +87,7 @@ QString LicenseManager::computeHash(const QString &input) const {
 ### 3. `validateCode()` Implementation
 ```cpp
 int LicenseManager::validateCode(const QString &licenseCode) const {
-    QString mid = machineId();
+    QString mid = machineIdShort();
     QString code = licenseCode.toUpper();
     // Try 1..720 days
     for (int days = 1; days <= 720; ++days) {
@@ -225,7 +228,7 @@ A separate command-line tool or script for generating license codes:
 #!/usr/bin/env python3
 import hashlib, sys
 
-machine_id = sys.argv[1]  # full machine-id from /etc/machine-id
+machine_id = sys.argv[1]  # first 8 chars of /etc/machine-id, uppercased
 days = sys.argv[2]         # number of days, or "FOREVER"
 
 if days == "FOREVER":
@@ -233,7 +236,7 @@ if days == "FOREVER":
 else:
     suffix = days + "Days"
 
-input_str = machine_id + "SPXM" + suffix
+input_str = machine_id.upper()[:8] + "SPXM" + suffix
 hash_hex = hashlib.sha256(input_str.encode()).hexdigest()[:8].upper()
 print(f"License code: {hash_hex}")
 ```

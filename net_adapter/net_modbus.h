@@ -34,6 +34,8 @@ public:
     net_Modbus(PLC_TYPE type = PLC_TYPE::PACK);
     ~net_Modbus();
 
+    void setConnectionInfo(const QString &ip, int port);
+
 signals:
     void writeReadFinish();
 
@@ -84,6 +86,8 @@ private:
     int _realWriteCount = 0;
     PLC_TYPE _plcType;
     int _slaveID;
+    QString _customIp;
+    int _customPort = 0;
     NET_ACTIONS _lastAction;
     uint32_t _lastRegAddr = -1;
     QList <net_parameter> _netList;

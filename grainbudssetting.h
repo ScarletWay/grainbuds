@@ -31,23 +31,28 @@ public:
     // [r/w] output image or not
     bool outImg(); void setOutImg(bool v_);
 #define SP_GRAINBUDS_OUTIMG (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.outImg())
-    // [r/w] ftp host ip address
-    QString ftp_ip(); void setFtp_ip(QString v_);
-#define SP_GRAINBUDS_FTP_IP (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.ftp_ip())
-    // [r/w] ftp host ip address
-    QString ftp_user(); void setFtp_user(QString v_);
-#define SP_GRAINBUDS_FTP_USER (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.ftp_user())
-    // [r/w] ftp host ip address
-    QString ftp_passwd(); void setFtp_passwd(QString v_);
-#define SP_GRAINBUDS_FTP_PASSWD (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.ftp_passwd())
 
-    // [r/w] plc ip
-    QString plcIp();void setPlc_ip(QString v_);
-#define SP_GRAINBUDS_PLC_IP (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.plcIp())
-    int plcPort();
-#define SP_GRAINBUDS_PLC_PORT (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.plcPort())
+
     uint16_t slaveAddr();
 #define SP_GRAINBUDS_SLAVE_ADDR (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.slaveAddr())
+
+    // [r] blindgrab plc ip/port
+    QString blindGrabIp();
+#define SP_GRAINBUDS_BLINDGRAB_IP (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.blindGrabIp())
+    int blindGrabPort();
+#define SP_GRAINBUDS_BLINDGRAB_PORT (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.blindGrabPort())
+
+    // [r] chain left plc ip/port
+    QString chainLeftPlcIp();
+#define SP_GRAINBUDS_CHAINLEFT_PLC_IP (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.chainLeftPlcIp())
+    int chainLeftPlcPort();
+#define SP_GRAINBUDS_CHAINLEFT_PLC_PORT (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.chainLeftPlcPort())
+
+    // [r] chain right plc ip/port
+    QString chainRightPlcIp();
+#define SP_GRAINBUDS_CHAINRIGHT_PLC_IP (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.chainRightPlcIp())
+    int chainRightPlcPort();
+#define SP_GRAINBUDS_CHAINRIGHT_PLC_PORT (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.chainRightPlcPort())
     int contDefCnt();
 #define SP_GRAINBUDS_CONT_DEF_CNT (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.contDefCnt())
     // [r]
@@ -202,6 +207,9 @@ public:
 
     float standAcBri();
 #define SP_GRAINBUDS_STAND_AC_BRI (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.standAcBri())
+
+    QString ramdiskPath();
+#define SP_GRAINBUDS_RAMDISK_PATH (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.ramdiskPath())
 
     //camera group
     double amMaxGain();

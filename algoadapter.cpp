@@ -226,66 +226,6 @@ void algoAdapter::algoInit()
                     SP_LOG_ERROR("ac.tif is not exsist");
                 }
             }
-            //bc
-            if(_algoType == ALGO_TYPE::BC)
-            {
-                fn = pat_dir + SP_GRAINBUDS_ALGOTYPE + "/bc.tif";
-                QFileInfo fbc(fn);
-                if(fbc.exists() == true)
-                {
-                    IMG rgb;
-                    rgb = pixRead(fn.toLatin1().data());
-
-                    l_uint32* lnd, * lns;
-                    l_uint32** lnp;
-                    lnp = (l_uint32**)pixGetLinePtrs(rgb.u, NULL);
-
-                    _bc_u.w = rgb.w;
-                    _bc_u.h = rgb.h;
-                    _bc_u.d = 24;
-                    _bc_u.spp = 3;
-                    _bc_u.wpl = (_bc_u.w * 24 + 31) / 32;
-                    // _bc_u.data = (l_uint32*)_fastMalloc(_bc_u.wpl * _bc_u.h * 4);// new l_uint32[u.wpl * u.h * 4];
-                    //                    _bc_u.refcount = 1;
-
-                    _bc_u.h = rgb.h;
-                    for (int i = 0; i < _bc_u.h; i++)
-                    {
-                        lns = lnp[i];
-                        lnd = i * _bc_u.wpl + _bc_u.data;
-                        for (int j = 0; j < _bc_u.w; j++)
-                        {
-#if 1
-                            ((l_uint8*)lnd)[j * 3] = GET_DATA_BYTE(lns + j, COLOR_BLUE);
-                            ((l_uint8*)lnd)[j * 3 + 1] = GET_DATA_BYTE(lns + j, COLOR_GREEN);
-                            ((l_uint8*)lnd)[j * 3 + 2] = GET_DATA_BYTE(lns + j, COLOR_RED);
-#else
-                            ((l_uint8*)lnd)[j * 3] = GET_DATA_BYTE(lns + j, COLOR_RED);
-                            ((l_uint8*)lnd)[j * 3 + 1] = GET_DATA_BYTE(lns + j, COLOR_GREEN);
-                            ((l_uint8*)lnd)[j * 3 + 2] = GET_DATA_BYTE(lns + j, COLOR_BLUE);
-#endif
-                        }
-                    }
-                    //printf("info  w = %d  h = %d d = %d\n", u->w, u->h, u->d);
-                    //                    IMG src_bc  = &_bc_u;
-                    //                    LEPT_FREE(lnp);
-
-                    //                    SP_PRINT("bc start");
-                    //                    int ret = _bc->doNext(src_bc, fn.toLatin1().data());
-                    //                    RES res;
-                    //                    if (ret == 0)
-                    //                    {
-                    //                        res = _bc->getLvl();
-                    //                        SP_PRINT("bc lvl is:" + QString::number(res.lvl));
-                    //                    }
-                    //                    else
-                    //                        res.lvl = ret;
-                }
-                else
-                {
-                    SP_LOG_INFO("bc.tif is not exsist");
-                }
-            }
         }
         else
         {

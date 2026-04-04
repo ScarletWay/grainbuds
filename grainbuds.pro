@@ -4,7 +4,7 @@
 #
 #-------------------------------------------------
 
-QT       += core gui serialport network sql serialbus ftp sql
+QT       += core gui serialport network sql serialbus sql
 
 greaterThan(QT_MAJOR_VERSION, 4): QT += widgets
 
@@ -29,12 +29,12 @@ SOURCES += main.cpp\
     imagelabel.cpp \
     grainbudssetting.cpp \
     grainbudscontroller.cpp \
+    chaincontroller.cpp \
     Common.cpp \
     mbcrc.cpp \
     threadableobject.cpp \
     net_adapter/net_adapter.cpp \
     net_adapter/net_factory.cpp \
-    net_adapter/net_ftpuploader.cpp \
     net_adapter/net_modbus.cpp \
     net_adapter/net_module.cpp \
     net_adapter/net_parameter.cpp \
@@ -60,6 +60,7 @@ HEADERS  += mainwindow.h \
     algoadapter.h \
     algoresult.h \
     grainbudscontroller.h \
+    chaincontroller.h \
     grainbudsclientmsgcode.h \
     qunsortedmap.h \
     $$files(./gxView/*.h) \
@@ -72,7 +73,6 @@ HEADERS  += mainwindow.h \
     gxView/GxIAPI.h \
     net_adapter/net_adapter.h \
     net_adapter/net_factory.h \
-    net_adapter/net_ftpuploader.h \
     net_adapter/net_modbus.h \
     net_adapter/net_module.h \
     net_adapter/net_parameter.h \
@@ -147,7 +147,6 @@ linux {
 }
 
 DISTFILES += \
-    ftpServerSetting.ini \
     algo.ini \
     default_style.qss \
     grainbuds.ini

@@ -65,57 +65,41 @@ void GrainBudsSetting::setOutImg(bool v_)
     emit settingChanged(GRAINBUDS_SETTING_GENERAL, "OutImg", v_);
 }
 
-QString GrainBudsSetting::ftp_ip()
-{
-    return _settings->value("ftp_ip","0.0.0.0").toString();
-}
 
-void GrainBudsSetting::setFtp_ip(QString v_)
-{
-    _settings->setValue("ftp_ip", v_);
-    emit settingChanged(GRAINBUDS_SETTING_GENERAL, "ftp_ip", v_);
-}
-
-QString GrainBudsSetting::ftp_user()
-{
-    return _settings->value("ftp_user","").toString();
-}
-
-void GrainBudsSetting::setFtp_user(QString v_)
-{
-    _settings->setValue("ftp_user", v_);
-    emit settingChanged(GRAINBUDS_SETTING_GENERAL, "ftp_user", v_);
-}
-
-QString GrainBudsSetting::ftp_passwd()
-{
-    return _settings->value("ftp_passwd","").toString();
-}
-
-void GrainBudsSetting::setFtp_passwd(QString v_)
-{
-    _settings->setValue("ftp_passwd", v_);
-    emit settingChanged(GRAINBUDS_SETTING_GENERAL, "ftp_passwd", v_);
-}
-
-QString GrainBudsSetting::plcIp()
-{
-    return _settings->value("plcIp",false).toString();
-}
-
-void GrainBudsSetting::setPlc_ip(QString v_)
-{
-    _settings->setValue("plcIp", v_);
-}
-
-int GrainBudsSetting::plcPort()
-{
-    return _settings->value("plcPort",false).toInt();
-}
 
 uint16_t GrainBudsSetting::slaveAddr()
 {
     return _settings->value("slaveAddr",-1).toInt();
+}
+
+QString GrainBudsSetting::blindGrabIp()
+{
+    return _settings->value("blindGrabIp","0.0.0.0").toString();
+}
+
+int GrainBudsSetting::blindGrabPort()
+{
+    return _settings->value("blindGrabPort",502).toInt();
+}
+
+QString GrainBudsSetting::chainLeftPlcIp()
+{
+    return _settings->value("chainLeftPlcIp","0.0.0.0").toString();
+}
+
+int GrainBudsSetting::chainLeftPlcPort()
+{
+    return _settings->value("chainLeftPlcPort",502).toInt();
+}
+
+QString GrainBudsSetting::chainRightPlcIp()
+{
+    return _settings->value("chainRightPlcIp","0.0.0.0").toString();
+}
+
+int GrainBudsSetting::chainRightPlcPort()
+{
+    return _settings->value("chainRightPlcPort",502).toInt();
 }
 
 int GrainBudsSetting::contDefCnt()
@@ -494,6 +478,11 @@ void GrainBudsSetting::setFrontCoef(double v_)
 float GrainBudsSetting::standAcBri()
 {
     return _settings->value("standAcBri",240).toDouble();
+}
+
+QString GrainBudsSetting::ramdiskPath()
+{
+    return _settings->value("ramdiskPath","/mnt/ramdisk").toString();
 }
 
 int GrainBudsSetting::defaultAlgoLvl()

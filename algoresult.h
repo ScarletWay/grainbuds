@@ -19,9 +19,7 @@ enum ALGO_TYPE
 {
     DEFAULT = -1,
     AM = 1,
-    AC = 2,
-    BC = 3,
-    CRK = 4
+    AC = 2
 };
 
 struct GrainBudsResult

@@ -63,8 +63,6 @@ struct StickResult
 struct CameraPanel
 {
     CameraSource source;
-    GrainBudsController * controller = nullptr;
-    QThread * tcontroller = nullptr;
 
     // UI widget pointers (set in initUI from ui->)
     QLabel * imglbl = nullptr;
@@ -81,20 +79,6 @@ struct CameraPanel
     int totalcnt = 0;
     int goodcnt = 0;
     QList<StickResult> historyData;
-    bool isMeetFrontFLD = false;
-    bool isMeetBackFLD = false;
-    int redunCnt = 0;
-    int redunCntFPGA = 0;
-    int signalCnt = -1;
-    bool secondTimeCallalgo = false;
-    bool isAlgoSkiped = false;
-    bool isAlgoFinish = true;
-    bool algoImgCap = false;
-    bool fpgaImgCap = false;
-    QMap<QString, unsigned int*> mapImgs;
-    int multiFileIndexNo = 1;
-    QList<unsigned int*> savedList;
-    QString status;
 };
 
 class MainWindow : public QMainWindow
@@ -108,12 +92,7 @@ public:
     ~MainWindow();
 
 signals:
-    void sendAlgoResult(GrainBudsAlgoResults );
-    void callAlgo(unsigned int *);
     void algoInit();
-    void NewSerialportData(QByteArray);
-    void saveImgFinished(QList<unsigned int*>);
-    void executeBlindGrabData(const net_parameter &);
 
 private slots:
     void updateLogPath();
@@ -122,14 +101,10 @@ private slots:
 
     void on_btn_reboot_clicked();
 
-    void uploadDone(QNetworkReply *);
-    void uploadProgress(qint64 bsent, qint64 btotal);
+
 
     void updateOutput();
     void onAlgoTypeChanged(int index);
-    void handleBlindGrabResult(const net_result &);
-    void blindGrabConnectState(bool);
-    void pollBlindGrabReady();
     void handleBlindGrabParamRead(const QByteArray &plcData);
 
 protected:
@@ -145,8 +120,7 @@ protected:
 
 private:
     void initUI();
-    void initController(CameraPanel & panel, CameraSource camSource);
-    void initBlindGrabPlc();
+    void initController();
     void initAlgoTypeCombobox();
     void sendChainMachineSettings(const QJsonObject &settings);
     void terminate();
@@ -154,17 +128,13 @@ private:
     void showLicenseWindow();
     void onLicenseActivated();
     bool isConnectedToNetwork();
-    void generateStatus(CameraPanel & panel);
     bool isDirExist(QString);
     void updateStatic(CameraPanel & panel);
 
     // Per-camera signal handlers
     void handleNewMessage(CameraSource src, GRAINBUDS_MSGCODE code, const QString & msg);
     void handleSticklvl(CameraSource src, int lvl);
-    void handleSyncClock(CameraSource src, int redun_, int fpga);
-    void handleGetAlgoResult(CameraSource src, const GrainBudsResult & v_);
     void handleShowImage(CameraSource src, GX_FRAME_CALLBACK_PARAM & pFrame);
-    void handleInterrupted(CameraSource src, unsigned int * ptr_am, unsigned int* ptr_ac, unsigned int* ptr_bc);
 
     CameraPanel & panelFor(CameraSource src);
 
@@ -172,6 +142,7 @@ private:
     Ui::MainWindow *ui;
     QPoint m_dragPos;
 
+    GrainBudsController * _controller = nullptr;
     CameraPanel _panels[2];  // [0]=LEFT, [1]=RIGHT
 
     QTimer *logTimer;
@@ -185,34 +156,22 @@ private:
     int _expoTime = 30;
     int _levelTran;
     QString _gain;
-    QString _ftpStatus;
     SAVE_FILE_OPTION _saveOption = SAVE_FILE_OPTION::NO_FILE;
     bool _callAlg = true;
     QSettings * _algoIni = nullptr;
     QSettings * _appIni = nullptr;
-    QUrl _url;
-
     char *picData8bit = nullptr;
-    QNetworkAccessManager * _nam = nullptr;
 
     LicenseTimeGuard *_timeGuard = nullptr;
     LicenseManager *_licenseManager = nullptr;
     LicenseDialog *_licenseDialog = nullptr;
 
     QStringList ver;
-    int _bufferedCount = 0;
 
-
-    static int _frontTrigCnt;
-    static int _backTrigCnt;
-    static int _faInpFrmCnt;
-    static int _fbInpFrmCnt;
     QString _logPath;
 
     // AlgoType combobox & BlindGrab PLC
     SpmLoader *_spmLoader = nullptr;
-    net_module *_blindGrabModbus = nullptr;
-    QTimer *_blindGrabReadyTimer = nullptr;
     bool _blindGrabConnected = false;
 };
 
