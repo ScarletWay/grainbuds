@@ -61,6 +61,13 @@ net_module::~net_module()
     if (_net != nullptr) delete _net;
 }
 
+void net_module::setLabel(const QString &label)
+{
+    net_Modbus *modbus = qobject_cast<net_Modbus *>(_net);
+    if (modbus)
+        modbus->setLabel(label);
+}
+
 void net_module::execute(const net_parameter & p_)
 {
     emit execNet(p_);

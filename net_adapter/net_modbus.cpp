@@ -49,6 +49,7 @@ void ::net_Modbus::initObject()
     _modbusDevice->setTimeout(_replyOutTime);
     _modbusDevice->setNumberOfRetries(0);
     connect(_modbusDevice,&QModbusClient::stateChanged,this,&net_Modbus::onStateChanged);
+    _connectedTimer->start();
 }
 
 void net_Modbus::connectToServer()
@@ -307,7 +308,6 @@ void net_Modbus::reply_ReadHoldingRegister()
         case REG_ADDR::CMD_REG:
         {
             quint16 val = unit.value(0);
-            SP_LOG_DEBUG("cmd val is:0x" + QString::number(val,16));
             res.setValue(NET_RESULTS::NET_RES_CMD, val);
             emit result(res);
             break;
@@ -619,7 +619,6 @@ void net_Modbus::execute(const net_parameter & p)
             //            modbus_read_coils(CMD_REG,8);
             if(caller_key != DIRECT_EXEC)
                 _netList.append(p);
-            SP_LOG_DEBUG("读前道相机命令");
         }
         else
             _netList.append(p);
@@ -644,7 +643,7 @@ void net_Modbus::execute(const net_parameter & p)
             writeHoldingRegister(CMD_REG,data);
             if(caller_key != DIRECT_EXEC)
                 _netList.append(p);
-            SP_LOG_INFO("写前道相机命令");
+            SP_LOG_INFO(_label + " 写PLC命令");
         }
         else
             _netList.append(p);
@@ -792,7 +791,6 @@ void net_Modbus::execute(const net_parameter & p)
             readHoldingRegister(BLINDGRAB_PARAM_REG, 4);
             if(caller_key != DIRECT_EXEC)
                 _netList.append(p);
-            SP_LOG_DEBUG("读盲抓参数");
         }
         else
             _netList.append(p);

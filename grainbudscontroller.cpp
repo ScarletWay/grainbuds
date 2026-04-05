@@ -87,14 +87,17 @@ void GrainBudsController::initChain(CameraSource src)
     connect(chain, &ChainController::algoResult, this, [this, src](const GrainBudsResult & r) {
         emit algoResult(src, r);
     });
-    connect(chain, &ChainController::showFrame, this, [this, src](GX_FRAME_CALLBACK_PARAM & pf) {
-        emit newFrame(src, pf);
+    connect(chain, &ChainController::showFrame, this, [this, src](GX_FRAME_CALLBACK_PARAM & pf, ALGO_TYPE type) {
+        emit newFrame(src, pf, type);
     });
     connect(chain, &ChainController::newTrig, this, [this, src](unsigned int * am, unsigned int * ac) {
         emit newTrig(src, am, ac);
     });
     connect(chain, &ChainController::plcOnlineChanged, this, [this, src](bool connected) {
         emit plcOnlineChanged(src, connected);
+    });
+    connect(chain, &ChainController::cameraOnlineChanged, this, [this, src](bool connected) {
+        emit cameraOnlineChanged(src, connected);
     });
 
     // Forward algoInit broadcast down to chains

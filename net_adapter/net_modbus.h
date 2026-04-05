@@ -35,6 +35,7 @@ public:
     ~net_Modbus();
 
     void setConnectionInfo(const QString &ip, int port);
+    void setLabel(const QString &label) { _label = label; }
 
 signals:
     void writeReadFinish();
@@ -91,6 +92,7 @@ private:
     NET_ACTIONS _lastAction;
     uint32_t _lastRegAddr = -1;
     QList <net_parameter> _netList;
+    QString _label;
 };
 
 } } }

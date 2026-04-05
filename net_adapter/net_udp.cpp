@@ -46,7 +46,7 @@ void net_udp::initObject()
 #ifdef _TEST
             if(l[0] == "192" && l[1] =="168")//ip for data(plc)
 #else
-            if(l[0] == "192" && l[1] =="168" && QString(l[2]).length() < 3)//ip for data(plc)
+            if(l[0] == "20" && l[1] == "0" && l[2] == "1")//ip for data(plc)
 #endif
             {
                 _localIp = ip;

@@ -36,6 +36,8 @@ public:
     explicit net_module(NET_ADAPTER_TYPE, const QString &ip, int port, QThread::Priority p = QThread::Priority::TimeCriticalPriority);
     ~net_module();
 
+    void setLabel(const QString &label);
+
 public slots:
     // caller can connect its signal to this slot
     // or call it directly

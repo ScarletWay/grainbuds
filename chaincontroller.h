@@ -129,9 +129,10 @@ signals:
     void getDevVerFromDB(QString);
     void lostImage(GX_FRAME_CALLBACK_PARAM &);
     void newFrame(GX_FRAME_CALLBACK_PARAM &);
-    void showFrame(GX_FRAME_CALLBACK_PARAM &);
+    void showFrame(GX_FRAME_CALLBACK_PARAM &, ALGO_TYPE type);
     void stickLevel(int);
     void plcOnlineChanged(bool connected);
+    void cameraOnlineChanged(bool connected);
 
 public slots:
     void init();
@@ -186,8 +187,7 @@ private:
     GX_STATUS openDevice(int no_);
     GX_STATUS CloseDevice(int no_);
     GX_STATUS resetCamera();
-    GX_STATUS setCameraIp();
-    void getLocalIp();
+    GX_STATUS matchCamera();
     bool setExpCamera(ALGO_TYPE t_, cv::Mat& mat);
     float calcLightInternal(cv::Mat img);
     static void GX_STDC OnFrameCallbackFun(GX_FRAME_CALLBACK_PARAM* pFrame);
@@ -291,9 +291,9 @@ private:
     int _needCamCnt = 1;
     int _usedCamCnt = 0;
     bool _camReady = false;
-    QString _localIp;
-    QMap<QString,QString> _macIpMap;
+
     QVector<QString> _macArry;
+    int _matchedDeviceIndex = -1;
     QTimer * _findCamTimer = nullptr;
     QTimer * _softTrigTimer = nullptr;
     QTimer * _callAlgoTimer = nullptr;

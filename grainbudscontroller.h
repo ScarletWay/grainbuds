@@ -38,9 +38,10 @@ signals:
     void stickLevel(CameraSource src, int lvl);
     void syncClock(CameraSource src, int redun, int fpga);
     void algoResult(CameraSource src, const GrainBudsResult & r);
-    void newFrame(CameraSource src, GX_FRAME_CALLBACK_PARAM & pf);
+    void newFrame(CameraSource src, GX_FRAME_CALLBACK_PARAM & pf, ALGO_TYPE type);
     void newTrig(CameraSource src, unsigned int * ptr_am, unsigned int * ptr_ac);
     void plcOnlineChanged(CameraSource src, bool connected);
+    void cameraOnlineChanged(CameraSource src, bool connected);
 
     // BlindGrab PLC signals
     void blindGrabParamRead(const QByteArray &);

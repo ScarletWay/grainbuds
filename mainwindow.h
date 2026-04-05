@@ -13,6 +13,8 @@
 #include <QtCore>
 #include <QDateTime>
 #include <QTextEdit>
+#include <QLabel>
+#include <QStatusBar>
 #include "grainbudscontroller.h"
 #include "Common.h"
 #include "spmloader.h"
@@ -65,8 +67,8 @@ struct CameraPanel
     CameraSource source;
 
     // UI widget pointers (set in initUI from ui->)
-    QLabel * imglbl = nullptr;
-    QLabel * lblpos = nullptr;
+    QLabel * imglbl_ac = nullptr;   // AC (front-light) image
+    QLabel * imglbl_am = nullptr;   // AM (back-light) image
     QLabel * lblIncome = nullptr;
     QLabel * lblGood = nullptr;
     QLabel * lblRate = nullptr;
@@ -134,7 +136,7 @@ private:
     // Per-camera signal handlers
     void handleNewMessage(CameraSource src, GRAINBUDS_MSGCODE code, const QString & msg);
     void handleSticklvl(CameraSource src, int lvl);
-    void handleShowImage(CameraSource src, GX_FRAME_CALLBACK_PARAM & pFrame);
+    void handleShowImage(CameraSource src, GX_FRAME_CALLBACK_PARAM & pFrame, ALGO_TYPE type);
 
     CameraPanel & panelFor(CameraSource src);
 
@@ -165,6 +167,9 @@ private:
     LicenseTimeGuard *_timeGuard = nullptr;
     LicenseManager *_licenseManager = nullptr;
     LicenseDialog *_licenseDialog = nullptr;
+
+    QLabel *_statusLicenseLabel = nullptr;
+    QLabel *_statusVersionLabel = nullptr;
 
     QStringList ver;
 

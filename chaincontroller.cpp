@@ -8,6 +8,7 @@
 **************************************************************************/
 #include "chaincontroller.h"
 #include "Common.h"
+#include <QMutex>
 #include <math.h>
 #include <opencv2/opencv.hpp>
 #include <opencv2/imgproc/imgproc.hpp>
@@ -23,7 +24,6 @@ int ChainController::_faInpFrmCnt = 0;
 #else
 #define STARTIP 50
 #endif
-#define IPSTR "%0.%1.%2.%3"
 
 #define FRAME_CNT_EVERY_CYCLE 2
 #define MAX_INP_FRAME_CNT 2
@@ -192,6 +192,7 @@ void ChainController::init()
     int plcPort = (_cameraSource == CAM_LEFT) ? SP_GRAINBUDS_CHAINLEFT_PLC_PORT : SP_GRAINBUDS_CHAINRIGHT_PLC_PORT;
     _expectedPlcIp = plcIp;
     _netModbus = new net_module(NET_ADAPTER_TYPE::MODBUS, plcIp, plcPort, QThread::Priority::TimeCriticalPriority);
+    _netModbus->setLabel(cameraLabel());
     connect(_netModbus, &net_module::result, this, &ChainController::handleNetwork);
     connect(this,&ChainController::executeModbusDate,_netModbus,&net_module::execute);
     connect(_netModbus,&net_module::connectState,this,&ChainController::plcConnectState);
@@ -608,8 +609,15 @@ void ChainController::handleNewImage(GX_FRAME_CALLBACK_PARAM& pframe)
     }
     pframe.pImgBuf = p;
 
-    // Emit for display after buffer copy so MainWindow receives a valid pointer
-    emit showFrame(pframe);
+    // Emit for display with a separate buffer copy so that resetStatus()
+    // freeing the algo buffer doesn't cause use-after-free on the UI thread.
+    ALGO_TYPE frameType = _isMeetFLD ? ALGO_TYPE::AC : ALGO_TYPE::AM;
+
+    GX_FRAME_CALLBACK_PARAM displayFrame = pframe;
+    void * displayBuf = new char[picSize];
+    memcpy(displayBuf, p, picSize);
+    displayFrame.pImgBuf = displayBuf;
+    emit showFrame(displayFrame, frameType);
 
     FRAME_MSG fm;
     fm.pImgBuf = pframe.pImgBuf;
@@ -618,21 +626,8 @@ void ChainController::handleNewImage(GX_FRAME_CALLBACK_PARAM& pframe)
     fm.nPixelFormat = pframe.nPixelFormat;
     fm.time = QDateTime::currentDateTime();;
 
-    //    QDateTime curTime = QDateTime::currentDateTime();
-    //    if(!_lastTrigTime.isValid() || (_lastTrigTime.msecsTo(curTime) > MIN_FEEDING_INTVL))//new cycle
-    //    {
-    //        _aTrigCnt = 0;
-    //        _bTrigCnt = 0;
-    //        _trigCalcTimer->start();
-    //    }
-    //    _lastTrigTime = curTime;
-
     _aTrigCnt++;
-    //    if(_aTrigCnt > FRAME_CNT_EVERY_CYCLE)
-    //    {
-    //        delete pframe.pImgBuf;
-    //        return;
-    //    }
+    
     if (_isMeetFLD)
     {
         fm.type = ALGO_TYPE::AC;
@@ -822,21 +817,19 @@ void ChainController::handleNetwork(const net_result & r_)
     }
     else if(r_.hasContent(NET_RESULTS::NET_RES_HEARTBEAT))
     {
-        SP_LOG_DEBUG("写心跳成功");
     }
     else if(r_.hasContent(NET_RESULTS::NET_RES_ALARM))
     {
-        SP_LOG_DEBUG("写报警成功");
+        SP_LOG_DEBUG(cameraLabel() + " 写报警成功");
     }
     else if(r_.hasContent(NET_RESULTS::NET_RES_RESULT))
     {
-        SP_LOG_DEBUG("写结果成功");
+        SP_LOG_DEBUG(cameraLabel() + " 写结果成功");
     }
     else if(r_.hasContent(NET_RESULTS::NET_RES_CMD))
     {
         uint16_t cmd;
         r_.getValue(NET_RESULTS::NET_RES_CMD, cmd);
-        SP_LOG_DEBUG("cmd is:0x" + QString::number(cmd,16));
         if(cmd & 0x20)//bit5是设置位
         {
             if(!_setExpMode)
@@ -1024,6 +1017,7 @@ void ChainController::devVerReady(QStringList l_)
 void ChainController::handleCamInit(bool r_)
 {
     _camInitRes = r_;
+    emit cameraOnlineChanged(r_);
     if(!_camInitRes)
     {
         _camAlarm = CAM_OFFLINE;
@@ -1259,7 +1253,6 @@ void ChainController::initCamera()
     _usedCamCnt = 1;
 #endif
     SP_LOG_INFO("init camera");
-    getLocalIp();
     if(SP_VENUS_GRAINBUDS_SETTING_INSTANCE.isAutoTrig())
     {
         return;
@@ -1270,19 +1263,23 @@ void ChainController::initCamera()
         _hDevice[i] = nullptr;
     }
 
+    static QMutex gxInitMutex;
     static bool gxLibInitialized = false;
-    if(!gxLibInitialized)
     {
-        GX_STATUS status = GXInitLib();
-        if (status != GX_STATUS_SUCCESS)
+        QMutexLocker locker(&gxInitMutex);
+        if(!gxLibInitialized)
         {
-            SP_LOG_ERROR("相机库初始化失败");
-            return;
-        }
-        else
-        {
-            SP_LOG_INFO("相机库初始化成功");
-            gxLibInitialized = true;
+            GX_STATUS status = GXInitLib();
+            if (status != GX_STATUS_SUCCESS)
+            {
+                SP_LOG_ERROR("相机库初始化失败");
+                return;
+            }
+            else
+            {
+                SP_LOG_INFO("相机库初始化成功");
+                gxLibInitialized = true;
+            }
         }
     }
 
@@ -1295,7 +1292,7 @@ void ChainController::initCamera()
 GX_STATUS ChainController::openDevice(int no_)
 {
     SP_LOG_INFO("open device " + QString::number(no_));
-    QString indexStr = QString::number(_cameraSource + 1);
+    QString indexStr = QString::number(_matchedDeviceIndex);
     GX_STATUS stat = GX_STATUS_SUCCESS;
     bool bImplementPacketSize = false;
     _stOpenParam[no_].accessMode = GX_ACCESS_EXCLUSIVE;
@@ -1413,42 +1410,12 @@ GX_STATUS ChainController::CloseDevice(int no_)
     return emStatus;
 }
 
-GX_STATUS ChainController::setCameraIp()
+GX_STATUS ChainController::matchCamera()
 {
-    SP_LOG_INFO("set camera ip");
+    SP_LOG_INFO("match camera by UserID");
     GX_STATUS status;
-    QStringList ipList;
-    _macIpMap.clear();
     _usedCamCnt = 0;
-    if(!_localIp.isEmpty())
-    {
-        ipList = _localIp.split(".");
-    }
-    else
-    {
-        return GX_STATUS_ERROR;
-    }
 
-    for(int i = 1; i < _nDeviceNum + 1; i++)
-    {
-        GX_DEVICE_IP_INFO stIPInfo;
-        status = GXGetDeviceIPInfo(i, &stIPInfo);
-        if(status != GX_STATUS_SUCCESS)
-        {
-            SP_LOG_INFO("list ip info fail");
-            return status;
-        }
-        else
-        {
-            _macIpMap.insert(QString(stIPInfo.szMAC),QString(stIPInfo.szIP));
-        }
-    }
-
-    QString macAddr;
-    int startIndex = 0;
-    int endIndex = 0;
-    QString newIp;
-    QString gateWay;
     GX_DEVICE_BASE_INFO *pBaseinfo = new GX_DEVICE_BASE_INFO[_nDeviceNum];
     GX_DEVICE_BASE_INFO *ptr = pBaseinfo;
     size_t nSize = _nDeviceNum * sizeof(GX_DEVICE_BASE_INFO);
@@ -1456,70 +1423,35 @@ GX_STATUS ChainController::setCameraIp()
     SP_LOG_INFO("get all dev info");
     if(status != GX_STATUS_SUCCESS)
     {
+        delete []ptr;
         return status;
     }
+    QString targetUserID = (_cameraSource == CAM_LEFT) ? "L" : "R";
+    _matchedDeviceIndex = -1;
     for(int i = 0; i < _nDeviceNum; i++)
     {
-        macAddr = pBaseinfo->szDeviceID;
-        startIndex = macAddr.indexOf("(", 0);
-        endIndex = macAddr.indexOf(")", startIndex);
-        macAddr = macAddr.mid(startIndex + 1, endIndex - startIndex - 1);
-        if(i == _cameraSource)
+        QString userID = QString(pBaseinfo->szUserID).trimmed();
+        if(userID == targetUserID)
         {
+            _matchedDeviceIndex = i + 1; // 1-based index for GXOpenDevice
             _usedCamCnt++;
-            _macArry[0] = macAddr;
-            newIp = QString(IPSTR).arg(ipList[0]).arg(ipList[1]).arg(ipList[2]).arg(QString::number(STARTIP + SP_GRAINBUDS_SLAVE_ADDR));
-            SP_LOG_DEBUG("new ip:" + newIp);
-            if(_macIpMap[macAddr] != newIp)
-            {
-                gateWay = QString(IPSTR).arg(ipList[0]).arg(ipList[1]).arg(ipList[2]).arg("1");
-                status = GXGigEIpConfiguration(macAddr.toStdString().c_str(), GX_IP_CONFIGURE_STATIC_IP,newIp.toStdString().c_str(), "255.255.255.0",gateWay.toStdString().c_str(), pBaseinfo->szUserID);
-                if(status != GX_STATUS_SUCCESS)
-                {
-                    return status;
-                }
-            }
+            QString macField = QString(pBaseinfo->szDeviceID);
+            int startIndex = macField.indexOf("(", 0);
+            int endIndex = macField.indexOf(")", startIndex);
+            _macArry[0] = macField.mid(startIndex + 1, endIndex - startIndex - 1);
+            SP_LOG_DEBUG("matched camera userID:" + userID + ", MAC:" + _macArry[0]);
+            break;
         }
         pBaseinfo++;
     }
     delete []ptr;
-    SP_LOG_INFO("set camera ip success");
-    return status;
-}
-
-void ChainController::getLocalIp()
-{
-    QString ip;
-    QStringList ipList;
-    foreach (QNetworkInterface netInterface, QNetworkInterface::allInterfaces())
+    if(_matchedDeviceIndex < 0)
     {
-        QList<QNetworkAddressEntry> entryList = netInterface.addressEntries();
-        foreach(QNetworkAddressEntry entry, entryList)
-        {
-            ip = entry.ip().toString();
-            QStringList l = ip.split(".");
-            if(l.length() != 4)
-            {
-                ip.clear();
-                continue;
-            }
-#ifdef _TEST
-            if(l[0] == "192" && l[1] =="168" && QString(l[2]).length() == 2)
-#else
-            if(QString(l[2]).length() == 3)
-#endif
-            {
-                ipList = l;
-                SP_LOG_INFO("controller get local ip is:" + ip);
-                _localIp = ip;
-                break;
-            }
-            else
-            {
-                ip.clear();
-            }
-        }
+        SP_LOG_ERROR("未找到UserID为" + targetUserID + "的相机");
+        return GX_STATUS_ERROR;
     }
+    SP_LOG_INFO("match camera success");
+    return GX_STATUS_SUCCESS;
 }
 
 GX_STATUS ChainController::resetCamera()
@@ -1536,10 +1468,10 @@ GX_STATUS ChainController::resetCamera()
     else
     {
         SP_LOG_INFO("dev count:" + QString::number(_nDeviceNum));
-        status = setCameraIp();
+        status = matchCamera();
         if(status != GX_STATUS_SUCCESS)
         {
-            SP_LOG_ERROR("相机IP设置失败");
+            SP_LOG_ERROR("相机匹配失败");
             return status;
         }
     }

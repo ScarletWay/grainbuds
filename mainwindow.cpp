@@ -46,6 +46,13 @@ MainWindow::MainWindow(LicenseTimeGuard *timeGuard, LicenseManager *licenseManag
     setWindowFlags(Qt::FramelessWindowHint);
     showMaximized();
 
+    // Setup status bar labels for version and license info
+    _statusVersionLabel = new QLabel(this);
+    _statusLicenseLabel = new QLabel(this);
+    _statusLicenseLabel->setAlignment(Qt::AlignRight);
+    ui->statusbar->addWidget(_statusVersionLabel, 1);
+    ui->statusbar->addPermanentWidget(_statusLicenseLabel);
+
     //log
     _logger = Log4Qt::Logger::rootLogger();
     switch (Log_Level_map[SP_GRAINBUDS_GET_LOG_LEVEL]) {
@@ -99,8 +106,8 @@ MainWindow::MainWindow(LicenseTimeGuard *timeGuard, LicenseManager *licenseManag
 
     // Setup left camera panel
     _panels[CAM_LEFT].source = CAM_LEFT;
-    _panels[CAM_LEFT].imglbl = ui->imglbl_left;
-    _panels[CAM_LEFT].lblpos = ui->lblpos_left;
+    _panels[CAM_LEFT].imglbl_ac = ui->imglbl_ac_left;
+    _panels[CAM_LEFT].imglbl_am = ui->imglbl_am_left;
     _panels[CAM_LEFT].lblIncome = ui->lblIncome_left;
     _panels[CAM_LEFT].lblGood = ui->lblGood_left;
     _panels[CAM_LEFT].lblRate = ui->lblRate_left;
@@ -110,8 +117,8 @@ MainWindow::MainWindow(LicenseTimeGuard *timeGuard, LicenseManager *licenseManag
 
     // Setup right camera panel
     _panels[CAM_RIGHT].source = CAM_RIGHT;
-    _panels[CAM_RIGHT].imglbl = ui->imglbl_right;
-    _panels[CAM_RIGHT].lblpos = ui->lblpos_right;
+    _panels[CAM_RIGHT].imglbl_ac = ui->imglbl_ac_right;
+    _panels[CAM_RIGHT].imglbl_am = ui->imglbl_am_right;
     _panels[CAM_RIGHT].lblIncome = ui->lblIncome_right;
     _panels[CAM_RIGHT].lblGood = ui->lblGood_right;
     _panels[CAM_RIGHT].lblRate = ui->lblRate_right;
@@ -126,8 +133,8 @@ MainWindow::MainWindow(LicenseTimeGuard *timeGuard, LicenseManager *licenseManag
                 _controller->deleteLater();
                 _controller = nullptr;
             }
-            ui->lbl_license->setStyleSheet("color: red; font-weight: bold;");
-            ui->lbl_license->setText(QStringLiteral("License: 异常"));
+            _statusLicenseLabel->setStyleSheet("color: red; font-weight: bold;");
+            _statusLicenseLabel->setText(QStringLiteral("License: 异常"));
             for (int i = 0; i < 2; ++i) {
                 if (_panels[i].txt_spMsg)
                     _panels[i].txt_spMsg->append(TEXT_LOG(QStringLiteral("系统时间异常，检测已停止")));
@@ -178,7 +185,7 @@ MainWindow::MainWindow(LicenseTimeGuard *timeGuard, LicenseManager *licenseManag
 
 
     ver.append("version:" + QString(VERSION));
-    ui->lbl_ver->setText(ver.join("\n"));
+    _statusVersionLabel->setText(ver.join("  "));
 
     if(!SP_VENUS_GRAINBUDS_SETTING_INSTANCE.isAutoTrig() && (!_timeGuard || !_timeGuard->isTimeTampered()))
     {
@@ -213,9 +220,13 @@ void MainWindow::initController()
         QLabel *lbl = (src == CAM_LEFT) ? ui->lbl_plcStatus_left : ui->lbl_plcStatus_right;
         lbl->setStyleSheet(connected ? "color: green;" : "color: red;");
     });
+    connect(_controller, &GrainBudsController::cameraOnlineChanged, this, [this](CameraSource src, bool connected) {
+        QLabel *lbl = (src == CAM_LEFT) ? ui->lbl_camStatus_left : ui->lbl_camStatus_right;
+        lbl->setStyleSheet(connected ? "color: green;" : "color: red;");
+    });
     connect(this, &MainWindow::algoInit, _controller, &GrainBudsController::algoInit);
-    connect(_controller, &GrainBudsController::newFrame, this, [this](CameraSource src, GX_FRAME_CALLBACK_PARAM & pf) {
-        handleShowImage(src, pf);
+    connect(_controller, &GrainBudsController::newFrame, this, [this](CameraSource src, GX_FRAME_CALLBACK_PARAM & pf, ALGO_TYPE type) {
+        handleShowImage(src, pf, type);
     });
 
     // BlindGrab PLC signals
@@ -277,29 +288,29 @@ void MainWindow::initUI()
 {
     // Show red license warning if time tampering detected
     if (_timeGuard && _timeGuard->isTimeTampered()) {
-        ui->lbl_license->setStyleSheet("color: red; font-weight: bold;");
-        ui->lbl_license->setText(QStringLiteral("License: 异常"));
+        _statusLicenseLabel->setStyleSheet("color: red; font-weight: bold;");
+        _statusLicenseLabel->setText(QStringLiteral("License: 异常"));
         return;
     }
 
     // Update license label from LicenseManager
     updateLicenseLabel();
 
-    ui->lbl_ver->setText(ver.join("\n"));
+    _statusVersionLabel->setText(ver.join("  "));
 }
 
 void MainWindow::updateLicenseLabel()
 {
     if (!_licenseManager) {
-        ui->lbl_license->setText("");
+        _statusLicenseLabel->setText("");
         return;
     }
 
     LicenseManager::LicenseStatus st = _licenseManager->checkLicense();
     switch (st) {
     case LicenseManager::Forever:
-        ui->lbl_license->setStyleSheet("color: green; font-weight: bold;");
-        ui->lbl_license->setText("License: FOREVER");
+        _statusLicenseLabel->setStyleSheet("color: green; font-weight: bold;");
+        _statusLicenseLabel->setText("License: FOREVER");
         break;
     case LicenseManager::Valid: {
         int days = _licenseManager->daysRemaining();
@@ -308,22 +319,22 @@ void MainWindow::updateLicenseLabel()
                            .arg(days)
                            .arg(exp.toString("yyyy-MM-dd"));
         if (days < 30)
-            ui->lbl_license->setStyleSheet("color: red; font-weight: bold;");
+            _statusLicenseLabel->setStyleSheet("color: red; font-weight: bold;");
         else if (days < 90)
-            ui->lbl_license->setStyleSheet("color: orange; font-weight: bold;");
+            _statusLicenseLabel->setStyleSheet("color: orange; font-weight: bold;");
         else
-            ui->lbl_license->setStyleSheet("color: green; font-weight: bold;");
-        ui->lbl_license->setText(text);
+            _statusLicenseLabel->setStyleSheet("color: green; font-weight: bold;");
+        _statusLicenseLabel->setText(text);
         break;
     }
     case LicenseManager::Expired:
-        ui->lbl_license->setStyleSheet("color: red; font-weight: bold;");
-        ui->lbl_license->setText(QStringLiteral("License: 已过期"));
+        _statusLicenseLabel->setStyleSheet("color: red; font-weight: bold;");
+        _statusLicenseLabel->setText(QStringLiteral("License: 已过期"));
         break;
     case LicenseManager::Invalid:
     default:
-        ui->lbl_license->setStyleSheet("color: red; font-weight: bold;");
-        ui->lbl_license->setText(QStringLiteral("License: 无效"));
+        _statusLicenseLabel->setStyleSheet("color: red; font-weight: bold;");
+        _statusLicenseLabel->setText(QStringLiteral("License: 无效"));
         break;
     }
 }
@@ -445,44 +456,54 @@ bool MainWindow::isConnectedToNetwork()
 }
 
 
-void MainWindow::handleShowImage(CameraSource src, GX_FRAME_CALLBACK_PARAM &pf)
+void MainWindow::handleShowImage(CameraSource src, GX_FRAME_CALLBACK_PARAM &pf, ALGO_TYPE type)
 {
     CameraPanel & panel = panelFor(src);
 
-    SP_LOG_INFO("show img start");
-    QImage image;
-    cv::Mat mat;
-    cv::Mat tmp(pf.nHeight, pf.nWidth, CV_8UC1, (void*)pf.pImgBuf);
-    if (pf.nPixelFormat == GX_PIXEL_FORMAT_BAYER_GB8)
-    {
-        cv::cvtColor(tmp, mat, cv::COLOR_BayerGB2RGB);
-    }
-    else if (pf.nPixelFormat == GX_PIXEL_FORMAT_BAYER_RG8)
-    {
-        cv::cvtColor(tmp, mat, cv::COLOR_BayerRG2RGB);
-    }
-    else
-    {
-        tmp.copyTo(mat);
-    }
+    // Pick the target label based on algorithm type
+    QLabel *targetLabel = (type == ALGO_TYPE::AM) ? panel.imglbl_am : panel.imglbl_ac;
 
-    switch(mat.type())
-    {
-    case CV_8UC1:
-        image = QImage((const unsigned char*)mat.data, mat.cols, mat.rows, mat.step, QImage::Format_Grayscale8);
-        break;
-    case CV_8UC3:
-        image = QImage((const unsigned char*)mat.data, mat.cols, mat.rows, mat.step, QImage::Format_RGB888);
-        image = image.rgbSwapped();
-        break;
-    case CV_8UC4:
-        image = QImage((const unsigned char*)mat.data, mat.cols, mat.rows, mat.step, QImage::Format_ARGB32);
-        break;
-    default:
-        break;
+    SP_LOG_INFO("show img start");
+    try {
+        QImage image;
+        cv::Mat mat;
+        cv::Mat tmp(pf.nHeight, pf.nWidth, CV_8UC1, (void*)pf.pImgBuf);
+        if (pf.nPixelFormat == GX_PIXEL_FORMAT_BAYER_GB8)
+        {
+            cv::cvtColor(tmp, mat, cv::COLOR_BayerGB2RGB);
+        }
+        else if (pf.nPixelFormat == GX_PIXEL_FORMAT_BAYER_RG8)
+        {
+            cv::cvtColor(tmp, mat, cv::COLOR_BayerRG2RGB);
+        }
+        else
+        {
+            tmp.copyTo(mat);
+        }
+
+        switch(mat.type())
+        {
+        case CV_8UC1:
+            image = QImage((const unsigned char*)mat.data, mat.cols, mat.rows, mat.step, QImage::Format_Grayscale8);
+            break;
+        case CV_8UC3:
+            image = QImage((const unsigned char*)mat.data, mat.cols, mat.rows, mat.step, QImage::Format_RGB888);
+            image = image.rgbSwapped();
+            break;
+        case CV_8UC4:
+            image = QImage((const unsigned char*)mat.data, mat.cols, mat.rows, mat.step, QImage::Format_ARGB32);
+            break;
+        default:
+            break;
+        }
+        QImage objImgScaled = image.scaled(targetLabel->width(), targetLabel->height(), Qt::IgnoreAspectRatio, Qt::FastTransformation);
+        targetLabel->setPixmap(QPixmap::fromImage(objImgScaled));
+    } catch (const std::exception& e) {
+        SP_LOG_WARN("handleShowImage exception: " + QString(e.what()));
     }
-    QImage objImgScaled = image.scaled(panel.imglbl->width(), panel.imglbl->height(), Qt::IgnoreAspectRatio, Qt::FastTransformation);
-    panel.imglbl->setPixmap(QPixmap::fromImage(objImgScaled));
+    // Free the display buffer (owned exclusively by this event)
+    delete[] static_cast<const char*>(pf.pImgBuf);
+    pf.pImgBuf = nullptr;
     SP_LOG_INFO("show img end");
 }
 
@@ -538,6 +559,10 @@ void MainWindow::handleSticklvl(CameraSource src, int lvl)
         StickResult sr;
         sr.isGood = lvl >= 5;
         panel.historyData.append(sr);
+
+        // Write overall algo result to the message area
+        panel.txt_spMsg->append(TEXT_LOG(QStringLiteral("综合结果: %1").arg(lvl)));
+        panel.txt_spMsg->verticalScrollBar()->setValue(panel.txt_spMsg->verticalScrollBar()->maximum());
     }
 }
 
