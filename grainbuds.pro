@@ -22,6 +22,10 @@ INCLUDEPATH += ./gxView
 #QMAKE_LFLAGS += -L/usr/lib -L./ -Wl,--rpath=.:/usr/lib
 #QMAKE_LFLAGS += -Wl,--rpath=/usr/local/lib
 #QMAKE_LFLAGS += -fsanitize=address
+
+# Look for shared libraries in the same directory as the executable
+QMAKE_LFLAGS += -Wl,-rpath,\'\$$ORIGIN\'
+
 LIBS+= -lgxiapi
 
 SOURCES += main.cpp\
