@@ -24,15 +24,10 @@ class LicenseTimeGuard;
 class LicenseManager;
 class LicenseDialog;
 
-#include <QFileDialog>
-
 #include "GxIAPI.h"
 #include "DxImageProc.h"
 
 #include <opencv2/opencv.hpp>
-#include <opencv2/core.hpp>
-#include <opencv2/highgui/highgui.hpp>
-#include <opencv2/imgproc/imgproc.hpp>
 
 
 #include "log4qt/logger.h"
@@ -98,7 +93,6 @@ signals:
 
 private slots:
     void updateLogPath();
-    void SetTime();
     void on_pushButton_clicked();
 
     void on_btn_reboot_clicked();

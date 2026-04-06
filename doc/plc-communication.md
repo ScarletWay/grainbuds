@@ -324,7 +324,7 @@ If no Modbus response for >10 seconds:
 ```cpp
 qint64 intvTime = _lastModbusResponseTime.secsTo(curTime);
 if (intvTime > 10) {
-    plcConnectState(false);  // stop polling, start device discovery
+    plcConnectState(false);  // stop polling, trigger auto-reconnect
 }
 ```
 
@@ -403,12 +403,6 @@ With 3 PLC instances, the Modbus threads are tripled:
 │  Modbus Thread (BlindGrab) │  net_module → net_Modbus
 │  (TimeCritical)            │  - Process params → BlindGrab PLC
 │                            │  - Feed/grab counts ← BlindGrab PLC
-└───────────────────────────┘
-
-── Shared ───────────────────────────────────────────────
-┌───────────────────────────┐
-│  UDP Thread                │  net_module → net_udp
-│  (TimeCritical)            │  - Discovery for all 3 PLCs
 └───────────────────────────┘
 
 ```

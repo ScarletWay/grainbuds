@@ -25,9 +25,6 @@ net_adapter * net_Factory::makeNetAdapterInstance(NET_ADAPTER_TYPE code_)
     case NET_ADAPTER_TYPE::MODBUS:
         _currentAdapter = new net_Modbus(PLC_TYPE::PACK);
         break;
-    case NET_ADAPTER_TYPE::UDP:
-        _currentAdapter = new net_udp();
-        break;
     default:
         break;
     }

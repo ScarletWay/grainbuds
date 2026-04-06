@@ -47,7 +47,6 @@ SOURCES += main.cpp\
     algoadapter.cpp \
     grainbudsalgoresults.cpp \
     imoveable.cpp \
-    net_adapter/net_udp.cpp \
     spdiroperation.cpp \
     licensetimeguard.cpp \
     licensemanager.cpp \
@@ -90,7 +89,6 @@ HEADERS  += mainwindow.h \
     iparameter.h \
     net_adapter/iadapter.h \
     net_adapter/iresult.h \
-    net_adapter/net_udp.h \
     spdiroperation.h \
     licensetimeguard.h \
     licensemanager.h \

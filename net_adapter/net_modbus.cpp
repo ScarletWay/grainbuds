@@ -113,7 +113,6 @@ QModbusDataUnit net_Modbus::writeRequest(int startAddr, int count) const
 
 void net_Modbus::handleRead()
 {
-    //    SP_LOG_INFO("start handle modbus");
     QByteArray rdata;
     int startAddress = -1;
     auto reply = qobject_cast<QModbusReply *>(sender());
@@ -184,11 +183,6 @@ void net_Modbus::handleRead()
     }
 }
 
-bool net_Modbus::findStartWriteRegister()
-{
-    // _isWriteData = true;
-    return _isWriteData;
-}
 void net_Modbus::setRegisterHasReaded()
 {
     if(_realWriteCount == 0)
@@ -429,7 +423,6 @@ void net_Modbus::writeHoldingRegister(int startAddress,QByteArray & data_)
                     else if(_lastRegAddr == HEARTBEAT_REG)
                         res.setValue(NET_RESULTS::NET_RES_HEARTBEAT,val);
                     emit result(res);
-                    //                    SP_LOG_INFO("write holding register success");
                 }
                 reply->deleteLater();
                 //handle next modbus data
@@ -509,7 +502,6 @@ void net_Modbus::execute(const net_parameter & p)
         }
         else
             _netList.append(p);
-        //        SP_LOG_INFO("MODBUS ACTION read stat regsist");
         break;
     case NET_ACTIONS::GET_DEV_SN:
         break;
@@ -606,7 +598,6 @@ void net_Modbus::execute(const net_parameter & p)
         {
             _lastAction = p.action();
             readHoldingRegister(CMD_REG,1);
-            //            modbus_read_coils(CMD_REG,8);
             if(caller_key != DIRECT_EXEC)
                 _netList.append(p);
         }
@@ -858,7 +849,6 @@ void net_Modbus::reply_ReadCoils()
                 for(int i = 0; i < unit.values().count(); i++)
                     val |= (unit.value(i) << i);
                 res.setValue(NET_RESULTS::NET_RES_CMD, val);
-                //            SP_LOG_INFO("val in read cmd:0x" + QString::number(val,16));
                 emit result(res);
             }
             break;

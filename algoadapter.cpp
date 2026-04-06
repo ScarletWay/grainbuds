@@ -3,7 +3,6 @@
 using namespace Speedpro::Venus::GrainBuds;
 
 #define pat_dir QApplication::applicationDirPath() + "/"
-//#define pat_dir "/mnt/pat_dir/grainbuds/%1/%2/"
 
 algoAdapter::algoAdapter(ALGO_TYPE type_, CameraSource camSource)
 {
@@ -52,7 +51,6 @@ void algoAdapter::algoInit()
             res = false;
         for(int i = 0; i < KFS::BLD_TOTAL; i++)
             featNameList.append(KFS::bldfeat[i]);
-//        SP_LOG_INFO("algo version is:" + _am->getVersion());
     }
 
     //ac
@@ -71,8 +69,7 @@ void algoAdapter::algoInit()
         _ac_u.spp = 3;
         _ac_u.wpl = (_ac_u.w * 24 + 31) / 32;
         if(!_ac_u.data)
-            _ac_u.data = new l_uint32[_ac_u.wpl * _ac_u.h * 4];//(l_uint32*)fastMalloc(_ac_u.wpl * _ac_u.h * 4);// new l_uint32[u.wpl * u.h * 4];
-        //_ac_u.refcount = 1;
+            _ac_u.data = new l_uint32[_ac_u.wpl * _ac_u.h * 4];
         patDir = pat_dir + SP_GRAINBUDS_ALGOTYPE + "/AC";
         _ac->preset(*_acPram);
         _ac->outInit(patDir.toLatin1().data(),QDate::currentDate().toString("yyyyMMdd").toLatin1().data());
@@ -111,8 +108,7 @@ void algoAdapter::algoInit()
                     _am_u.d = 24;
                     _am_u.spp = 3;
                     _am_u.wpl = (_am_u.w * 24 + 31) / 32;
-                    _am_u.data = new l_uint32[_am_u.wpl * _am_u.h * 4];// new l_uint32[u.wpl * u.h * 4];
-                    //  _am_u.refcount = 1;
+                    _am_u.data = new l_uint32[_am_u.wpl * _am_u.h * 4];
 
                     _am_u.h = rgb.h;
 
@@ -143,19 +139,6 @@ void algoAdapter::algoInit()
                         }
                     }
                     SP_LOG_INFO("am rehandle end");
-                    //                    LEPT_FREE(lnp);
-
-                    //                    IMG src = &_am_u;
-                    //                    SP_PRINT("am start");
-                    //                    int ret = _am->doNext(src, fn.toLatin1().data());
-                    //                    RES res;
-                    //                    if (ret == 0)
-                    //                    {
-                    //                        res = _am->getLvl();
-                    //                        SP_PRINT("am lvl is:" + QString::number(res.lvl));
-                    //                    }
-                    //                    else
-                    //                        res.lvl = ret;
                 }
                 else
                 {
@@ -183,8 +166,6 @@ void algoAdapter::algoInit()
                     _ac_u.d = 24;
                     _ac_u.spp = 3;
                     _ac_u.wpl = (_ac_u.w * 24 + 31) / 32;
-                    //                    _ac_u.data = (l_uint32*)_fastMalloc(_ac_u.wpl * _ac_u.h * 4);// new l_uint32[u.wpl * u.h * 4];
-                    //  _ac_u.refcount = 1;
 
                     _ac_u.h = rgb.h;
                     for (int i = 0; i < _ac_u.h; i++)
@@ -193,33 +174,13 @@ void algoAdapter::algoInit()
                         lnd = i * _ac_u.wpl + _ac_u.data;
                         for (int j = 0; j < _ac_u.w; j++)
                         {
-#if 1
                             ((l_uint8*)lnd)[j * 3] = GET_DATA_BYTE(lns + j, COLOR_BLUE);
                             ((l_uint8*)lnd)[j * 3 + 1] = GET_DATA_BYTE(lns + j, COLOR_GREEN);
                             ((l_uint8*)lnd)[j * 3 + 2] = GET_DATA_BYTE(lns + j, COLOR_RED);
-#else
-                            ((l_uint8*)lnd)[j * 3] = GET_DATA_BYTE(lns + j, COLOR_RED);
-                            ((l_uint8*)lnd)[j * 3 + 1] = GET_DATA_BYTE(lns + j, COLOR_GREEN);
-                            ((l_uint8*)lnd)[j * 3 + 2] = GET_DATA_BYTE(lns + j, COLOR_BLUE);
-#endif
                         }
                     }
 
                     SP_LOG_INFO("am rehandle end");
-                    //printf("info  w = %d  h = %d d = %d\n", u->w, u->h, u->d);
-                    //                    IMG src_ac  = &_ac_u;
-                    //                    LEPT_FREE(lnp);
-
-                    //                    SP_PRINT("ac start");
-                    //                    int ret = _ac->doNext(src_ac, fn.toLatin1().data());
-                    //                    RES res;
-                    //                    if (ret == 0)
-                    //                    {
-                    //                        res = _ac->getLvl();
-                    //                        SP_PRINT("ac lvl is:" + QString::number(res.lvl));
-                    //                    }
-                    //                    else
-                    //                        res.lvl = ret;
                 }
                 else
                 {
@@ -386,7 +347,6 @@ void algoAdapter::callAlgo(FRAME_MSG & pframe)
     defect.level = res.lvl;
     defect.res = res;
     defect.time = pframe.time;
-    //SP_PRINT("lvl is :" + QString::number(res.lvl));
     emit resultReady(defect);
     _isAlgoRunning = false;
 }

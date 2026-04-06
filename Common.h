@@ -15,12 +15,7 @@
 
 #include <QMessageBox>
 #include <QString>
-#include <QTimer>
-#include <QMessageBox>
-#include <QDialog>
 #include <QComboBox>
-#include <stdio.h>
-#include <unistd.h>
 
 #include "GxIAPI.h"
 #include "DxImageProc.h"

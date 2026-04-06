@@ -29,18 +29,3 @@ bool spDirOperation::dirExsist(QString path)
     }
     return ret;
 }
-
-bool spDirOperation::checkDir(QString fullPath)
-{
-    bool ret = false;
-    QDir dir(fullPath);
-    if(dir.exists())
-    {
-        ret = true;
-    }
-    else
-    {
-        ret = dir.mkpath(fullPath);
-    }
-    return ret;
-}

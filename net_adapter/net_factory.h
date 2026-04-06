@@ -10,7 +10,6 @@
 #define NET_FACTORY_H
 
 #include "net_modbus.h"
-#include "net_udp.h"
 
 namespace Speedpro { namespace Venus { namespace Adapter {
 
@@ -18,7 +17,6 @@ enum NET_ADAPTER_TYPE
 {
     NET_ADAPTER_DEFAULT = 0,
     MODBUS = 2,
-    UDP = 3,
 };
 
 class net_Factory : public QObject

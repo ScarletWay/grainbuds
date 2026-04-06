@@ -37,16 +37,11 @@
 #include <sched.h>
 #include <QtSerialPort>
 #include <signal.h>
-#include <sched.h>
 #include <grainbudsconstants.h>
 #include "grainbudssetting.h"
 #include <log4qt/inc.h>
 #include "spdiroperation.h"
 #include "mbcrc.h"
-
-//#define SP_PRINTSTD(s) std::cout << s.toStdString() << std::endl
-//#define SP_PRINT(s) if(logLvl > 0) std::cout << ((QTime::currentTime().toString("hh:mm:ss.zzz") + " Thread ID:0x" + QString::number((long)(QThread::currentThreadId()), 16) + "  " +s).toStdString()) << std::endl;
-//#define SP_PRINT_ERR(s) if(logLvl > 0) printf("\033[31m %s Thread ID:0x%s  %s \033[0m \n",QTime::currentTime().toString("hh:mm:ss.zzz").toStdString().c_str(),QString::number((uint)(QThread::currentThreadId()), 16).toStdString().c_str(),QString(s).toStdString().c_str());
 
 #define PROC_MEM_INFO_FILE "/proc/self/status"
 #define CPU_STAT_FILE "/proc/stat"

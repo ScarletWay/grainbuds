@@ -169,7 +169,6 @@ When both the AM result and AC result are available for a stick (both `_amlvlLis
 - **grainbudscontroller.cpp / .h** — Singleton "general" that lives on the **main thread**.
 - Creates and owns **two `ChainController` instances** (Left / Right), each on its own `QThread`.
 - Manages the **BlindGrab PLC** via a dedicated `net_module` (Modbus TCP). Writes process parameters on product type change; polls chain machine settings every 10 seconds to detect external PLC changes. Changes are recorded to the `.spm` file.
-- Owns the **UDP Discovery** (`net_udp`) thread that discovers all 3 PLCs on the network.
 - **Bridges chain ↔ MainWindow**: forwards each `ChainController` signal (e.g. `newMessage`, `stickLevel`, `newFrame`, `plcOnlineChanged`) to MainWindow by re-emitting with a `CameraSource` tag.
 - Broadcasts `algoInit` signal down to both chains when the product type changes.
 - Exposes `chainController(CameraSource)` for direct access to a chain (e.g. for `setTriggerHW`).
@@ -190,7 +189,6 @@ When both the AM result and AC result are available for a stick (both `_amlvlLis
     - **ChainLeft**: owned by `ChainController(CAM_LEFT)` — sends algo results, heartbeat, alarms; reads commands from ChainLeft PLC.
     - **ChainRight**: owned by `ChainController(CAM_RIGHT)` — sends algo results, heartbeat, alarms; reads commands from ChainRight PLC.
     - **BlindGrab**: owned by `GrainBudsController` (the general) — writes process parameters on product type change; reads chain machine settings every 10 seconds to detect PLC-side changes.
-  - `net_udp` — UDP for device discovery, owned by `GrainBudsController` (discovers all 3 PLCs).
 
 ### 4.5 Algorithm / Core Layer
 - **algo/** — Precompiled algorithm shared libraries (`libalgo.so`, `libkfs_bld.so`, `libkfs_fld.so`).
@@ -238,7 +236,6 @@ All 3 Modbus connections are independent master instances with their own `QModbu
 │      └─ GrainBudsController ("general", lives on main thread)│
 │          ├─ BlindGrab net_module → own thread                │
 │          │   └─ Write params / Read settings (10s poll)      │
-│          ├─ UDP Discovery (net_udp) → finds all 3 PLCs      │
 │          ├─ owns ChainController[LEFT]  → chain thread       │
 │          └─ owns ChainController[RIGHT] → chain thread       │
 ├─────────────────────────────────────────────────────────────┤

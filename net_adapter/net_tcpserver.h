@@ -71,8 +71,6 @@ public slots:
 
 private:
     MyTcpServer * _server;
-    QList<MyTcpSocket*> m_socketList;
-    QString m_recvDataStr;
     int  _port;
 };
 

@@ -63,34 +63,7 @@ MainWindow::MainWindow(LicenseTimeGuard *timeGuard, LicenseManager *licenseManag
 
     //log
     _logger = Log4Qt::Logger::rootLogger();
-    switch (Log_Level_map[SP_GRAINBUDS_GET_LOG_LEVEL]) {
-    case Log4Qt::Level::ALL_INT:
-        _logger->setLevel(Log4Qt::Level::ALL_INT);
-        break;
-    case Log4Qt::Level::TRACE_INT:
-        _logger->setLevel(Log4Qt::Level::TRACE_INT);
-        break;
-    case Log4Qt::Level::DEBUG_INT:
-        _logger->setLevel(Log4Qt::Level::DEBUG_INT);
-        break;
-    case Log4Qt::Level::INFO_INT:
-        _logger->setLevel(Log4Qt::Level::INFO_INT);
-        break;
-    case Log4Qt::Level::WARN_INT:
-        _logger->setLevel(Log4Qt::Level::WARN_INT);
-        break;
-    case Log4Qt::Level::ERROR_INT:
-        _logger->setLevel(Log4Qt::Level::ERROR_INT);
-        break;
-    case Log4Qt::Level::FATAL_INT:
-        _logger->setLevel(Log4Qt::Level::FATAL_INT);
-        break;
-    case Log4Qt::Level::OFF_INT:
-        _logger->setLevel(Log4Qt::Level::OFF_INT);
-        break;
-    default:
-        break;
-    }
+    _logger->setLevel(Log_Level_map.value(SP_GRAINBUDS_GET_LOG_LEVEL, Log4Qt::Level::INFO_INT));
     updateLogPath();
     connect(logTimer, &QTimer::timeout, this, &MainWindow::updateLogPath);
     logTimer->setInterval(5 * 60 * 1000);
@@ -166,24 +139,17 @@ MainWindow::MainWindow(LicenseTimeGuard *timeGuard, LicenseManager *licenseManag
     }
 
     // Connect reset buttons
-    connect(ui->btnReset_left, &QPushButton::clicked, this, [this]() {
-        CameraPanel & p = _panels[CAM_LEFT];
+    auto resetPanel = [this](CameraSource src) {
+        CameraPanel & p = _panels[src];
         p.totalcnt = 0;
         p.goodcnt = 0;
         p.lblIncome->setText("0");
         p.lblGood->setText("0");
         p.lblRate->setText("N/A");
-        p.txt_spMsg->append(TEXT_LOG("reset count (left)"));
-    });
-    connect(ui->btnReset_right, &QPushButton::clicked, this, [this]() {
-        CameraPanel & p = _panels[CAM_RIGHT];
-        p.totalcnt = 0;
-        p.goodcnt = 0;
-        p.lblIncome->setText("0");
-        p.lblGood->setText("0");
-        p.lblRate->setText("N/A");
-        p.txt_spMsg->append(TEXT_LOG("reset count (right)"));
-    });
+        p.txt_spMsg->append(TEXT_LOG(QString("reset count (%1)").arg(cameraSourceLabel(src))));
+    };
+    connect(ui->btnReset_left, &QPushButton::clicked, this, [=]() { resetPanel(CAM_LEFT); });
+    connect(ui->btnReset_right, &QPushButton::clicked, this, [=]() { resetPanel(CAM_RIGHT); });
 
     // fourth, init UI
     initUI();
@@ -399,13 +365,6 @@ void MainWindow::terminate()
 {
     std::cout << "terminated!" << std::endl;
     exit(-1);
-}
-
-
-void MainWindow::SetTime()
-{
-    QString time = QDateTime::currentDateTime().toString("yyyy/MM/dd hh:mm:ss");
-    Q_UNUSED(time);
 }
 
 

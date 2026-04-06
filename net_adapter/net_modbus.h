@@ -59,7 +59,6 @@ private:
     QModbusDataUnit allRequest() const;
     QModbusDataUnit readRequest() const;
     QModbusDataUnit writeRequest(int, int ) const;
-    bool findStartWriteRegister();
     void setRegisterHasReaded();
     void readHoldingRegister(int,quint16);
     void writeHoldingRegister(int,QByteArray &);

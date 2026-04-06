@@ -10,11 +10,7 @@ class spDirOperation : public QObject
 public:
     explicit spDirOperation(QObject *parent = nullptr);
     static bool dirExsist(QString);
-    static bool checkDir(QString);
     static QStringList getEntryList(QString path, QDir::Filters filter, QStringList nameFilter, QDir::SortFlags sort);
-signals:
-
-public slots:
 };
 
 #endif // SPDIROPERATION_H

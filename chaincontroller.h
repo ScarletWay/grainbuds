@@ -99,7 +99,6 @@ public:
     ~ChainController();
     void setCallAlg(bool iscall) {_callAlg = iscall;}
     void setSaveImg(bool isSaveImg) {_saveImg = isSaveImg;}
-    void closeImgBuffer(bool);
     CameraSource cameraSource() const { return _cameraSource; }
     QString cameraLabel() const { return cameraSourceLabel(_cameraSource); }
 
@@ -147,11 +146,8 @@ private slots:
     void handleCamInit(bool r_);
     void handleSetExpFinish(ALGO_TYPE,bool);
     void handleSerialportInit(bool);
-    void interruptedHandler();
     void resetQueue();
     void InitReady(ALGO_TYPE,QStringList);
-    void staticAddrReady(QList<unsigned int*>);
-    void initCCD();
     void initSystem(QJsonObject);
 
     void getAlgoResult(const GrainBudsResult &);
@@ -174,8 +170,6 @@ private slots:
 private:
     void reset();
     void saveImageToRamdisk(const FRAME_MSG &fm, ALGO_TYPE type);
-    void initSerialport();
-    void triggerhandler();
     void generateStatus();
 
     void writeHeartBeat();

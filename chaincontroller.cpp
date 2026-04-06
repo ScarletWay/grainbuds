@@ -133,7 +133,6 @@ void ChainController::resetStatus()
     //复位棒子个数，清空算法队列
     _totalResultCnt = SP_GRAINBUDS_CAM_OFFSET_CNT;
     _algoResList.clear();
-//    ZWCnt = 0;
     for(int i = 0; i < SP_GRAINBUDS_CAM_OFFSET_CNT; i ++)
     {
         _algoResList.append(0);
@@ -170,7 +169,6 @@ void ChainController::init()
     connect(this, &ChainController::callac, algo_ac, &algoAdapter::callAlgo);
     connect(algo_ac, &algoAdapter::resultReady, this, &ChainController::getAlgoResult);
     connect(algo_ac, &algoAdapter::InitReady, this, &ChainController::InitReady);
-    connect(algo_ac, &algoAdapter::staticAddrReady, this, &ChainController::staticAddrReady);
     connect(this, &ChainController::algoInit, algo_ac, &algoAdapter::algoInit);
     algo_ac->moveToThread(talgo_ac);
     talgo_ac->start(QThread::NormalPriority);
@@ -181,7 +179,6 @@ void ChainController::init()
     connect(this, &ChainController::callam, algo_am, &algoAdapter::callAlgo);
     connect(algo_am, &algoAdapter::resultReady, this, &ChainController::getAlgoResult);
     connect(algo_am, &algoAdapter::InitReady, this, &ChainController::InitReady);
-    connect(algo_am, &algoAdapter::staticAddrReady, this, &ChainController::staticAddrReady);
     connect(this, &ChainController::algoInit, algo_am, &algoAdapter::algoInit);
     algo_am->moveToThread(talgo_am);
     talgo_am->start(QThread::NormalPriority);
@@ -287,7 +284,6 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
             {
                 _amBriList.removeFirst();
                 float avgBri = calcAvgBri(ALGO_TYPE::AM);
-                //                SP_LOG_INFO("avgBri is:" + QString::number(avgBri));
                 if(avgBri > SP_GRAINBUDS_AM_LIGHT_MAX_BRI || avgBri < SP_GRAINBUDS_AM_LIGHT_MIN_BRI)
                 {
                     SP_LOG_INFO("alarm avgBri:" + QString::number(avgBri));
@@ -491,21 +487,7 @@ void ChainController::InitReady(ALGO_TYPE type_,QStringList featList)
     }
 }
 
-void ChainController::interruptedHandler()
-{
-    triggerhandler();
-}
 
-void ChainController::triggerhandler()
-{
-
-}
-
-void ChainController::initCCD()
-{
-    SP_LOG_INFO("init camera.");
-    //resetQueue();
-}
 
 
 void ChainController::generateStatus()
@@ -524,20 +506,14 @@ void ChainController::handleSerialportInit(bool isSuccess)
 }
 
 
-void ChainController::closeImgBuffer(bool open)
-{
 
-}
 
 void ChainController::HandleRemoteAction(QJsonObject settings)
 {
     emit RemoteAction(settings);
 }
 
-void ChainController::staticAddrReady(QList<unsigned int*> l_)
-{
-    //    _staticAddrList = l_;
-}
+
 
 void ChainController::newConnection()
 {
@@ -599,7 +575,6 @@ void ChainController::handleNewImage(GX_FRAME_CALLBACK_PARAM& pframe)
     else
     {
         memset(p,255,picSize);//不是完整的帧，则把此帧填为白图
-        //        SP_LOG_INFO("new addr is:" + QString::number((unsigned int)p,16));
         if(pframe.status == GX_FRAME_STATUS_INCOMPLETE)
         {
             _contInpFrameCnt++;
@@ -720,10 +695,6 @@ void ChainController::handleNetwork(const net_result & r_)
         {
             if(stat.packStat == WAIT_CAM_RESET)//等待相机复位
             {
-                //                SP_LOG_INFO("等待相机复位");
-                //                net_parameter netp(NET_ACTIONS::READ_CMD, CALLER::PROC_CTL);//获取相机CMD
-                //                emit executeModbusDate(netp);
-                //                startQueryPlcStat = false;
             }
             else
             {
@@ -870,8 +841,6 @@ void ChainController::devVerReady(QStringList l_)
             _curVerMap.insert(dn,cVer);
         }
     }
-    int a = 0;
-    a++;
 }
 
 void ChainController::handleCamInit(bool r_)
@@ -957,17 +926,17 @@ void ChainController::handleTrigCntCalc()
             emit lostImage(pframe);
         }
     }
-    else if(_aTrigCnt > FRAME_CNT_EVERY_CYCLE)
+    else if(_bTrigCnt > FRAME_CNT_EVERY_CYCLE)
     {
-        _contATrigErr++;
-        if(_contATrigErr > MAX_CONT_TRIG_ERR_CNT)
+        _contBTrigErr++;
+        if(_contBTrigErr > MAX_CONT_TRIG_ERR_CNT)
         {
             _camAlarm = APP_ALARM_TYPE::TRIG_ERR;
         }
         return;
     }
     else
-        _contATrigErr = 0;
+        _contBTrigErr = 0;
 }
 
 void ChainController::handleSetExpFinish(ALGO_TYPE type_,bool v_)

@@ -28,6 +28,7 @@ GrainBudsSetting::GrainBudsSetting(QObject * parent) : QObject (parent)
 GrainBudsSetting::~GrainBudsSetting()
 {
     delete _settings;
+    delete _algosettings;
 }
 
 
@@ -435,22 +436,22 @@ int GrainBudsSetting::briYpoint()
 
 float GrainBudsSetting::frontLightMinBri()
 {
-    return _settings->value("frontLightMinBri",0).toInt();
+    return _settings->value("frontLightMinBri",0).toFloat();
 }
 
 float GrainBudsSetting::frontLightMaxBri()
 {
-    return _settings->value("frontLightMaxBri",0).toInt();
+    return _settings->value("frontLightMaxBri",0).toFloat();
 }
 
 float GrainBudsSetting::backLightMinBri()
 {
-    return _settings->value("backLightMinBri",0).toInt();
+    return _settings->value("backLightMinBri",0).toFloat();
 }
 
 float GrainBudsSetting::backLightMaxBri()
 {
-    return _settings->value("backLightMaxBri",0).toInt();
+    return _settings->value("backLightMaxBri",0).toFloat();
 }
 
 double GrainBudsSetting::backCoef()
