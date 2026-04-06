@@ -29,8 +29,10 @@ public:
     // First 8 chars of machine-id, upper case (for display)
     QString machineIdShort() const;
 
-    // Validate a license code, return expire days (0 = invalid, -1 = forever)
-    int validateCode(const QString &licenseCode) const;
+    // Validate a license code by brute-force search over expire dates.
+    // Returns the expire date encoded in the code, QDate(9999,12,31) for forever,
+    // or invalid QDate if the code is invalid.
+    QDate validateCode(const QString &licenseCode) const;
 
     // Check current license status from stored INI
     LicenseStatus checkLicense() const;
@@ -46,6 +48,8 @@ public:
 
 private:
     QString computeHash(const QString &input) const;
+    // Quick verify a license code against a known expire date string (yyyyMMdd or FOREVER)
+    bool verifyCode(const QString &licenseCode, const QString &expireDateStr) const;
     QSettings *_settings;
 };
 

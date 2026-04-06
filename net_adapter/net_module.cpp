@@ -68,6 +68,13 @@ void net_module::setLabel(const QString &label)
         modbus->setLabel(label);
 }
 
+void net_module::setSlaveAddress(uint16_t addr)
+{
+    net_Modbus *modbus = qobject_cast<net_Modbus *>(_net);
+    if (modbus)
+        modbus->setSlaveAddress(addr);
+}
+
 void net_module::execute(const net_parameter & p_)
 {
     emit execNet(p_);

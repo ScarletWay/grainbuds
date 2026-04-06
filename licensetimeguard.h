@@ -15,12 +15,14 @@
 #include <QDir>
 #include <QApplication>
 
+class LicenseManager;
+
 class LicenseTimeGuard : public QObject
 {
     Q_OBJECT
 
 public:
-    explicit LicenseTimeGuard(QObject *parent = nullptr);
+    explicit LicenseTimeGuard(LicenseManager *licenseManager = nullptr, QObject *parent = nullptr);
     ~LicenseTimeGuard();
 
     // Check if system time is valid on startup.
@@ -45,6 +47,7 @@ public:
 
 signals:
     void timeTamperingDetected();
+    void daysRemainingUpdated(int daysLeft);
 
 private slots:
     void writeCurrentTime();
@@ -56,6 +59,7 @@ private:
 
     QTimer *_timer;
     bool _timeTampered;
+    LicenseManager *_licenseManager;
 };
 
 #endif // LICENSETIMEGUARD_H

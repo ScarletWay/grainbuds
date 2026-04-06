@@ -131,7 +131,8 @@ linux {
                            $$PWD/algo.ini             \
                            $$PWD/default_style.qss  \
                            #$$PWD/data.raw    \
-                           $$PWD/update.sh
+                           $$PWD/update.sh \
+                           $$PWD/sample.spm
 
     copy_camsetting_ini.commands = $(COPY_DIR) $$PWD/*.ini $$OUT_PWD
 
@@ -153,4 +154,5 @@ linux {
 DISTFILES += \
     algo.ini \
     default_style.qss \
-    grainbuds.ini
+    grainbuds.ini \
+    sample.spm

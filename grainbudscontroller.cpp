@@ -39,10 +39,11 @@ GrainBudsController::~GrainBudsController()
     }
     if (_blindGrabParamTimer) _blindGrabParamTimer->stop();
     if (_blindGrabReadyTimer) _blindGrabReadyTimer->stop();
+    if (_blindGrabReconnectTimer) _blindGrabReconnectTimer->stop();
     delete _netBlindGrab;
-    delete _netUdp;
     delete _blindGrabParamTimer;
     delete _blindGrabReadyTimer;
+    delete _blindGrabReconnectTimer;
 }
 
 ChainController * GrainBudsController::chainController(CameraSource src) const
@@ -55,9 +56,6 @@ void GrainBudsController::init()
     // Create left and right chain controllers on their own threads
     initChain(CAM_LEFT);
     initChain(CAM_RIGHT);
-
-    // Initialize shared UDP discovery
-    initUdpDiscovery();
 
     // Initialize BlindGrab PLC (shared resource, managed here)
     initBlindGrabPlc();
@@ -103,9 +101,6 @@ void GrainBudsController::initChain(CameraSource src)
     // Forward algoInit broadcast down to chains
     connect(this, &GrainBudsController::algoInit, chain, &ChainController::algoInit);
 
-    // Connect chain's UDP requests to the shared UDP module, and route responses back
-    connect(chain, &ChainController::requestUdpExecute, this, &GrainBudsController::executeUdpDate);
-
     thread->start();
 }
 
@@ -136,23 +131,14 @@ void GrainBudsController::initBlindGrabPlc()
     _blindGrabReadyTimer = new QTimer;
     _blindGrabReadyTimer->setInterval(200);
     connect(_blindGrabReadyTimer, &QTimer::timeout, this, &GrainBudsController::pollBlindGrabReady);
+
+    // Reconnect timer for BlindGrab PLC
+    _blindGrabReconnectTimer = new QTimer;
+    _blindGrabReconnectTimer->setInterval(2000);
+    connect(_blindGrabReconnectTimer, &QTimer::timeout, this, &GrainBudsController::tryReconnectBlindGrab);
 }
 
-// --- UDP Discovery (shared across both chains) ---
 
-void GrainBudsController::initUdpDiscovery()
-{
-    _netUdp = new net_module(NET_ADAPTER_TYPE::UDP, QThread::Priority::TimeCriticalPriority);
-
-    // Route UDP responses to both chain controllers
-    for (int i = 0; i < 2; ++i) {
-        if (_chains[i])
-            connect(_netUdp, &net_module::result, _chains[i], &ChainController::handleUdp);
-    }
-
-    // Route chain UDP requests to the shared module
-    connect(this, &GrainBudsController::executeUdpDate, _netUdp, &net_module::execute);
-}
 
 void GrainBudsController::pollBlindGrabParam()
 {
@@ -194,17 +180,50 @@ void GrainBudsController::handleBlindGrabNetwork(const net_result &r)
             emit blindGrabReady();
         }
     }
-    if (r.hasContent(NET_RESULTS::NET_RES_READ_TIMEOUT) || r.hasContent(NET_RESULTS::NET_RES_WRITE_TIMEOUT)) {
+    bool isTimeout = r.hasContent(NET_RESULTS::NET_RES_READ_TIMEOUT) || r.hasContent(NET_RESULTS::NET_RES_WRITE_TIMEOUT);
+    if (isTimeout) {
         SP_LOG_WARN("BlindGrab PLC communication timeout");
+        _blindGrabTimeoutCnt++;
+        if (_blindGrabTimeoutCnt >= _blindGrabMaxTimeoutCnt) {
+            _blindGrabTimeoutCnt = 0;
+            setBlindGrabOnline(false);
+            if (_blindGrabParamTimer) _blindGrabParamTimer->stop();
+            if (_blindGrabReadyTimer) _blindGrabReadyTimer->stop();
+            _blindGrabReconnectTimer->start();
+        }
+    } else {
+        _blindGrabTimeoutCnt = 0;
+        setBlindGrabOnline(true);
     }
 }
 
 void GrainBudsController::blindGrabPlcConnectState(bool connected)
 {
-    emit blindGrabConnectedChanged(connected);
+    setBlindGrabOnline(connected);
     if (!connected) {
         SP_LOG_WARN("BlindGrab PLC disconnected");
+        if (_blindGrabParamTimer) _blindGrabParamTimer->stop();
+        if (_blindGrabReadyTimer) _blindGrabReadyTimer->stop();
+        _blindGrabReconnectTimer->start();
     } else {
         SP_LOG_INFO("BlindGrab PLC connected");
+        _blindGrabReconnectTimer->stop();
+        _blindGrabTimeoutCnt = 0;
+        if (_blindGrabParamTimer) _blindGrabParamTimer->start();
     }
+}
+
+void GrainBudsController::setBlindGrabOnline(bool online)
+{
+    if (_blindGrabOnline != online) {
+        _blindGrabOnline = online;
+        emit blindGrabConnectedChanged(online);
+    }
+}
+
+void GrainBudsController::tryReconnectBlindGrab()
+{
+    // Keep polling params to detect when PLC comes back
+    if (_blindGrabParamTimer && !_blindGrabParamTimer->isActive())
+        _blindGrabParamTimer->start();
 }

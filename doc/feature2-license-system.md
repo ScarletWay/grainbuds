@@ -10,22 +10,41 @@ Add a license validation system. A label at the top-right of the window shows re
 > **Note:** `machine_id_short` is the **first 8 characters** of `/etc/machine-id`, uppercased. Only the short form is used for license binding — not the full machine-id.
 
 ```
-input_string = machine_id_short + "SPXM" + expire_days_string
+input_string = machine_id_short + "SPXM" + expire_date_string
 hash = SHA256(input_string)
 license_code = UPPER(first 8 characters of hex(hash))
 ```
 
-Where `expire_days_string` is one of:
-- `"1Days"`, `"2Days"`, ... `"720Days"` — for time-limited licenses
+Where `expire_date_string` is one of:
+- `"YYYYMMDD"` — an expiration date between `20260401` and `20760401` (e.g. `"20270401"` for a one-year license)
 - `"FOREVERSPLIC"` — for permanent licenses
 
 ### License Code Validation (application side)
+
+**On startup (quick verification):**
 ```
-for days = 1 to 720:
-    candidate = UPPER(first8HexChars(SHA256(machine_id_short + "SPXM" + QString::number(days) + "Days")))
+code = stored_license_code from INI
+expire_date_str = stored_expire_date from INI ("YYYYMMDD" or "FOREVER")
+
+if expire_date_str == "FOREVER":
+    candidate = UPPER(first8HexChars(SHA256(machine_id_short + "SPXM" + "FOREVERSPLIC")))
+else:
+    candidate = UPPER(first8HexChars(SHA256(machine_id_short + "SPXM" + expire_date_str)))
+
+if candidate == UPPER(code):
+    if expire_date_str == "FOREVER" → VALID (forever)
+    if today <= expire_date → VALID
+    else → EXPIRED
+else → INVALID (show license dialog)
+```
+
+**On new activation (brute-force search):**
+```
+for date = 2026-04-01 to 2076-04-01:
+    candidate = UPPER(first8HexChars(SHA256(machine_id_short + "SPXM" + date.toString("yyyyMMdd"))))
     if candidate == UPPER(user_input_license_code):
-        expire_date = activation_date + days
-        → VALID (days-limited)
+        expire_date = date
+        → VALID (date-limited)
 
 candidate = UPPER(first8HexChars(SHA256(machine_id_short + "SPXM" + "FOREVERSPLIC")))
 if candidate == UPPER(user_input_license_code):
@@ -54,8 +73,10 @@ public:
     // First 8 chars of machine-id, upper case (for display)
     QString machineIdShort() const;
 
-    // Validate a license code, return expire days (0 = invalid, -1 = forever)
-    int validateCode(const QString &licenseCode) const;
+    // Validate a license code by brute-force search over expire dates.
+    // Returns the expire date encoded in the code, QDate(9999,12,31) for forever,
+    // or invalid QDate if the code is invalid.
+    QDate validateCode(const QString &licenseCode) const;
 
     // Check current license status from stored INI
     LicenseStatus checkLicense() const;
@@ -86,20 +107,23 @@ QString LicenseManager::computeHash(const QString &input) const {
 
 ### 3. `validateCode()` Implementation
 ```cpp
-int LicenseManager::validateCode(const QString &licenseCode) const {
+QDate LicenseManager::validateCode(const QString &licenseCode) const {
     QString mid = machineIdShort();
+    if (mid.isEmpty()) return QDate();
     QString code = licenseCode.toUpper();
-    // Try 1..720 days
-    for (int days = 1; days <= 720; ++days) {
-        QString candidate = mid + "SPXM" + QString::number(days) + "Days";
+    // Try each date from 20260401 to 20760401
+    QDate startDate(2026, 4, 1);
+    QDate endDate(2076, 4, 1);
+    for (QDate d = startDate; d <= endDate; d = d.addDays(1)) {
+        QString candidate = mid + "SPXM" + d.toString("yyyyMMdd");
         if (computeHash(candidate) == code)
-            return days;
+            return d;
     }
     // Try forever
     QString foreverCandidate = mid + "SPXM" + "FOREVERSPLIC";
     if (computeHash(foreverCandidate) == code)
-        return -1; // forever
-    return 0; // invalid
+        return QDate(9999, 12, 31); // forever sentinel
+    return QDate(); // invalid
 }
 ```
 
@@ -107,11 +131,11 @@ int LicenseManager::validateCode(const QString &licenseCode) const {
 ```ini
 [License]
 licenseCode=AB12CD34
-activationDate=2026-03-18
-expireDays=365
+expireDate=20270401
 ```
-- `expireDays=-1` means forever.
-- On each startup, revalidate: `activationDate + expireDays >= today`.
+- `expireDate=FOREVER` means permanent license.
+- On each startup, directly verify the stored `licenseCode` against the stored `expireDate` and current machine ID (O(1) hash check). If verification fails, show the license activation dialog.
+- The expire date is embedded in the license code itself — no separate activation date is needed.
 
 ### 5. Activation Window (`.ui`-based, non-closable)
 A `QWidget` window (with `.ui` form file `licensedialog.ui`) shown on top of `MainWindow` when no valid license exists:
@@ -148,12 +172,20 @@ Add a `QLabel` at top-right of the window:
 4. MainWindow constructor:
    a. Sets up UI, but only initializes camera controllers if license is Valid/Forever
    b. Calls showLicenseWindow() at end of constructor
-5. If license Invalid or Expired:
+5. checkLicense() reads stored licenseCode + expireDate from INI:
+   a. If both present: O(1) verify via hash(mid + "SPXM" + expireDate) == code
+   b. If expireDate == "FOREVER" and verified → Forever
+   c. If today <= expireDate and verified → Valid
+   d. If today > expireDate → Expired
+   e. Otherwise → Invalid
+6. If license Invalid or Expired:
    a. Creates LicenseDialog (non-closable QWidget) as child of MainWindow
    b. Shows it on top via WindowStaysOnTopHint
    c. User cannot dismiss it without entering a valid license
-   d. On activation: hides license window, starts controllers, updates label
-6. MainWindow.closeEvent() ignores close — app cannot be closed via UI
+   d. On activation: brute-force validates code to find expire date,
+      stores licenseCode + expireDate in INI, hides license window,
+      starts controllers, updates label
+7. MainWindow.closeEvent() ignores close — app cannot be closed via UI
 ```
 
 ### 8. Update `grainbuds.pro`

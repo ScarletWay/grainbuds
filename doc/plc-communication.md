@@ -54,11 +54,9 @@ Settings are read via `GrainBudsSetting` singleton.
 
 Each of the 3 Modbus master instances follows the same connection lifecycle:
 
-1. On startup, each `GrainBudsController` creates its own `net_module(MODBUS)` instance. A shared UDP discovery module broadcasts to find all 3 PLCs.
-2. A **500ms timer** (`_findAllDevTimer`) periodically calls `findDevs()` which broadcasts UDP discovery requests.
-3. When a PLC is found matching its configured IP and slave address, a `PLC_FINDED` action is sent to the corresponding Modbus module.
-4. In `net_Modbus::execute(PLC_FINDED)`: a new `QModbusTcpClient` is created, configured with that PLC's IP/port, and `connectToServer()` is triggered via a **500ms reconnect timer**.
-5. On successful connection (`ConnectedState`), the reconnect timer stops and a `connectState(true)` signal is emitted.
+1. On startup, each `ChainController` creates its own `net_module(MODBUS)` instance with the PLC IP, port, and slave address configured directly from INI.
+2. `net_Modbus::initObject()` creates a `QModbusTcpClient`, configures it with the PLC's IP/port, and starts a **500ms reconnect timer** that calls `connectToServer()`.
+3. On successful connection (`ConnectedState`), the reconnect timer stops and a `connectState(true)` signal is emitted.
 6. The controller's `plcConnectState(true)` handler starts the **150ms polling timer** (`_getCmdTimer`).
 
 ---
@@ -443,7 +441,7 @@ All Modbus commands (actions) the application uses to communicate with PLCs:
 
 | #  | Action              | Direction | Register            | Description                     |
 |----|---------------------|-----------|---------------------|---------------------------------|
-| 1  | `PLC_FINDED`        | —         | —                   | Reconnect to discovered PLC     |
+| 1  | `RECONNECT`         | —         | —                   | Disconnect and reconnect PLC    |
 | 2  | `STATUS`            | Read      | `STATUS_REG` (0x18) | Read chain machine status (b[0] = reset finished) |
 | 3  | `CMD`               | Read      | `CMD_REG` (67)      | Read camera command word (b[4] = reset request) |
 | 4  | `RESET_FINISH`      | Write     | `RESET_REG` (1076, coil) | Write `0` to acknowledge reset completion  |
@@ -456,7 +454,7 @@ All Modbus commands (actions) the application uses to communicate with PLCs:
 
 | #  | Action                   | Direction | Register                    | Description                     |
 |----|--------------------------|-----------|-----------------------------|---------------------------------|
-| 1  | `PLC_FINDED`             | —         | —                           | Reconnect to discovered PLC     |
+| 1  | `RECONNECT`              | —         | —                           | Disconnect and reconnect PLC    |
 | 2  | `WRITE_BLINDGRAB_PARAM`  | Write     | 0x4000 – 0x40F8             | Write process parameters        |
 
 ---

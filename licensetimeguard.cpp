@@ -7,12 +7,14 @@
 **
 **************************************************************************/
 #include "licensetimeguard.h"
+#include "licensemanager.h"
 #include <QFile>
 #include <QTextStream>
 #include <QDataStream>
 #include <QMessageAuthenticationCode>
 #include <QDebug>
 #include <QDir>
+#include "libs/log4qt/inc.h"
 
 // The runtime file stores the last-known system time.
 // Format: two lines — ISO datetime string, then its HMAC for integrity.
@@ -28,10 +30,11 @@ static QByteArray computeHmac(const QByteArray &data)
 
 static const int ACTIVATION_MIN_INTERVAL_SECS = 110; // ~2 minutes
 
-LicenseTimeGuard::LicenseTimeGuard(QObject *parent)
+LicenseTimeGuard::LicenseTimeGuard(LicenseManager *licenseManager, QObject *parent)
     : QObject(parent)
     , _timer(new QTimer(this))
     , _timeTampered(false)
+    , _licenseManager(licenseManager)
 {
     connect(_timer, &QTimer::timeout, this, &LicenseTimeGuard::writeCurrentTime);
 }
@@ -133,6 +136,12 @@ void LicenseTimeGuard::writeCurrentTime()
     }
 
     writeTimeToFile(now);
+
+    // Calculate and emit remaining license days
+    if (_licenseManager) {
+        int daysLeft = _licenseManager->daysRemaining();
+        emit daysRemainingUpdated(daysLeft);
+    }
 }
 
 QDateTime LicenseTimeGuard::readLastRecordedTime() const

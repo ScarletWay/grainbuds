@@ -170,6 +170,7 @@ private:
 
     QLabel *_statusLicenseLabel = nullptr;
     QLabel *_statusVersionLabel = nullptr;
+    QTimer *_clockTimer = nullptr;
 
     QStringList ver;
 

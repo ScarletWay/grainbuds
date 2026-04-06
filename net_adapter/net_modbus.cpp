@@ -64,6 +64,7 @@ void net_Modbus::onStateChanged(int state)
     case QModbusDevice::UnconnectedState:
         SP_LOG_WARN("unconnect to plc");
         _isConnected = false;
+        _connectedTimer->start();
         emit connectState(false);
         break;
     case QModbusDevice::ConnectingState:
@@ -490,23 +491,12 @@ void net_Modbus::execute(const net_parameter & p)
     int caller_key = p.callerKey();
     switch (p.action())
     {
-    case NET_ACTIONS::PLC_FINDED:
+    case NET_ACTIONS::RECONNECT:
         if(_modbusDevice)
         {
-            uint16_t addr;
-            p.getValue(NET_PARAS::SLAVE_ADDR, addr);
-            _slaveID = addr;
             _netList.clear();
-
-            disconnect(_modbusDevice,&QModbusClient::stateChanged,this,&net_Modbus::onStateChanged);
-            _modbusDevice = new QModbusTcpClient;
-            _modbusDevice->setConnectionParameter(QModbusDevice::NetworkPortParameter, _customPort);
-            _modbusDevice->setConnectionParameter(QModbusDevice::NetworkAddressParameter, _customIp);
-            _modbusDevice->setTimeout(_replyOutTime);
-            _modbusDevice->setNumberOfRetries(1);
-            connect(_modbusDevice,&QModbusClient::stateChanged,this,&net_Modbus::onStateChanged);
+            _modbusDevice->disconnectDevice();
             _connectedTimer->start();
-            _netList.clear();
         }
         break;
     case NET_ACTIONS::GET_DEV_STATUS:
@@ -570,7 +560,7 @@ void net_Modbus::execute(const net_parameter & p)
             writeHoldingRegister(RESULT_REG,data);
             if(caller_key != DIRECT_EXEC)
                 _netList.append(p);
-            SP_LOG_INFO("发送算法结果");
+            SP_LOG_INFO(_label + " 发送算法结果");
         }
         else
             _netList.append(p);

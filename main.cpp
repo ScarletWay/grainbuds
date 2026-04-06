@@ -56,17 +56,16 @@ int main(int argc, char *argv[])
     a.setFont(font);
 #endif
 
-    // License time guard: detect system clock tampering
-    LicenseTimeGuard timeGuard;
+    // License manager and time guard
+    QSettings appSettings("grainbuds.ini", QSettings::IniFormat);
+    LicenseManager licenseManager(&appSettings);
+
+    LicenseTimeGuard timeGuard(&licenseManager);
     bool timeOk = timeGuard.checkTimeIntegrity();
     if (!timeOk) {
         QMessageBox::warning(nullptr, QStringLiteral("系统异常"),
             QStringLiteral("系统环境异常，请联系供应商。"));
     }
-
-    // License manager
-    QSettings appSettings("grainbuds.ini", QSettings::IniFormat);
-    LicenseManager licenseManager(&appSettings);
 
     MainWindow w(&timeGuard, &licenseManager);
     w.showMaximized();

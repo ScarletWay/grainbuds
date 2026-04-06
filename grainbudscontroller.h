@@ -51,8 +51,6 @@ signals:
     // Internal signal for BlindGrab net_module
     void executeBlindGrabDate(const net_parameter &);
 
-    // Internal signal for UDP discovery net_module
-    void executeUdpDate(const net_parameter &);
 
     // Broadcast to both chains
     void algoInit();
@@ -71,7 +69,6 @@ private slots:
 private:
     void initChain(CameraSource src);
     void initBlindGrabPlc();
-    void initUdpDiscovery();
 
 private:
     // Two chain controllers and their threads
@@ -82,9 +79,13 @@ private:
     net_module * _netBlindGrab = nullptr;
     QTimer * _blindGrabParamTimer = nullptr;
     QTimer * _blindGrabReadyTimer = nullptr;
+    QTimer * _blindGrabReconnectTimer = nullptr;
+    int _blindGrabTimeoutCnt = 0;
+    static constexpr int _blindGrabMaxTimeoutCnt = 2;
+    bool _blindGrabOnline = false;
 
-    // UDP Discovery (shared across both chains)
-    net_module * _netUdp = nullptr;
+    void setBlindGrabOnline(bool online);
+    void tryReconnectBlindGrab();
 };
 
 } } }

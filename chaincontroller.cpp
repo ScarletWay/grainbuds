@@ -29,7 +29,7 @@ int ChainController::_faInpFrmCnt = 0;
 #define MAX_INP_FRAME_CNT 2
 #define MAX_CONT_TRIG_ERR_CNT 2
 #define MIN_FEEDING_INTVL 100
-#define CAM_ERR_LVL (-1)
+#define CAM_ERR_LVL (-99)
 #define ALGO_PAT_DIR(cname) QString("/mnt/pat_dir/grainbuds/%0/%1/").arg(SP_GRAINBUDS_LINE_ID).arg(cname)
 //int ZWCnt = 0;
 
@@ -190,8 +190,8 @@ void ChainController::init()
     // Select PLC IP/port based on which chain this controller manages
     QString plcIp = (_cameraSource == CAM_LEFT) ? SP_GRAINBUDS_CHAINLEFT_PLC_IP : SP_GRAINBUDS_CHAINRIGHT_PLC_IP;
     int plcPort = (_cameraSource == CAM_LEFT) ? SP_GRAINBUDS_CHAINLEFT_PLC_PORT : SP_GRAINBUDS_CHAINRIGHT_PLC_PORT;
-    _expectedPlcIp = plcIp;
     _netModbus = new net_module(NET_ADAPTER_TYPE::MODBUS, plcIp, plcPort, QThread::Priority::TimeCriticalPriority);
+    _netModbus->setSlaveAddress(SP_GRAINBUDS_SLAVE_ADDR);
     _netModbus->setLabel(cameraLabel());
     connect(_netModbus, &net_module::result, this, &ChainController::handleNetwork);
     connect(this,&ChainController::executeModbusDate,_netModbus,&net_module::execute);
@@ -202,15 +202,7 @@ void ChainController::init()
     _getCmdTimer->setInterval(150);
     connect(_getCmdTimer,&QTimer::timeout,this,&ChainController::getPlcCmd);
 
-    //find all device every 5 minute
-    _findAllDevTimer = new QTimer;
-#ifdef _TEST
-    _findAllDevTimer->setInterval(1000);
-#else
-    _findAllDevTimer->setInterval(500);
-#endif
-    connect(_findAllDevTimer,&QTimer::timeout,this,&ChainController::findDevs);
-    _findAllDevTimer->start();
+    // initObject() already creates the QModbusTcpClient and starts connecting
 
     _trigCalcTimer = new QTimer;
     _trigCalcTimer->setInterval(50);
@@ -283,11 +275,11 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
         }
         else
         {
-            if(r_.level != 0)
+            if(r_.level != -1)
                 _contResMate = 0;
         }
-        //等级大于0(识别出完整的棒)时，计算棒子的亮度
-        if(r_.level > 0)
+        //等级大于等于0(识别出完整的棒)时，计算棒子的亮度
+        if(r_.level >= 0)
         {
             _amBriList.append(r_.res.mark[0]);
             //如果亮度个数大于计算的个数，先将第一个亮度值移除，再添加最新的亮度值，计算平均亮度
@@ -363,10 +355,12 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
     else
     {
         //如果有两个相机结果都不为空，则将计算最终等级并添加到等级列表
-        // Algo result protocol:
-        // 6: good, head left    5: good, head right
-        // 4: second, head left  3: second, head right
-        // 2: bad, head left     1: bad, head right
+        // Algo output levels: -1=no stick, 0=best, 1,2=good, 3=bad
+        // Head direction: res.stat bit 5 (0x20): clear=right, set=left
+        // PLC protocol:
+        // 6: bad, head left     5: bad, head right
+        // 4: good, head left    3: good, head right
+        // 2: best, head left    1: best, head right
         // 0: no stick
         while(!_amlvlList.isEmpty() && !_aclvlList.isEmpty())
         {
@@ -376,10 +370,10 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
             int lvl_am = amRes.level;
             int lvl_ac = acRes.level;
 
-            // Handle error conditions (e.g., light off)
-            if(lvl_am < 0)
+            // Handle error conditions (e.g., light off); -1 is valid "no stick"
+            if(lvl_am < -1)
                 lvl_am = CAM_ERR_LVL;
-            if(lvl_ac < 0 || (lvl_ac > 0 && (acRes.res.stat & 0x8)))
+            if(lvl_ac < -1 || (lvl_ac >= 0 && (acRes.res.stat & 0x8)))
                 lvl_ac = CAM_ERR_LVL;
 
             int lvl;
@@ -389,14 +383,22 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
             }
             else
             {
-                // Extract quality rank: 0→0, {1,2}→1(bad), {3,4}→2(second), {5,6}→3(good)
-                int q_am = (lvl_am <= 0) ? 0 : (lvl_am - 1) / 2 + 1;
-                int q_ac = (lvl_ac <= 0) ? 0 : (lvl_ac - 1) / 2 + 1;
+                // Map algo level to quality rank:
+                // -1 (no stick)→0, 0 (best)→1, {1,2} (good)→2, 3 (bad)→3
+                auto qualityRank = [](int algoLvl) -> int {
+                    if(algoLvl == -1) return 0; // no stick
+                    if(algoLvl == 0)  return 1; // best
+                    if(algoLvl <= 2)  return 2; // good
+                    return 3;                   // bad
+                };
+                int q_am = qualityRank(lvl_am);
+                int q_ac = qualityRank(lvl_ac);
 
-                // Determine stick head direction from a non-zero result
-                bool headLeft = true;
-                if (lvl_am > 0) headLeft = (lvl_am % 2 == 0);
-                else if (lvl_ac > 0) headLeft = (lvl_ac % 2 == 0);
+                // Determine stick head direction from stat field bit 5 (0x20)
+                // 0x20 set = wrong direction (head left), clear = head right
+                bool headLeft = false;
+                if(q_am > 0) headLeft = (amRes.res.stat & 0x20);
+                else if(q_ac > 0) headLeft = (acRes.res.stat & 0x20);
 
                 if(q_am == 0 && q_ac == 0)
                 {
@@ -410,7 +412,8 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
                     else if (q_ac == 0) q = q_am;
                     else q = std::min(q_am, q_ac);
 
-                    // Encode back: rank + direction → protocol level
+                    // Encode back: rank + direction → PLC protocol level
+                    // 2/1: best L/R, 4/3: good L/R, 6/5: bad L/R, 0: no stick
                     lvl = q * 2 - (headLeft ? 0 : 1);
                 }
             }
@@ -427,7 +430,7 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
 
             emit stickLevel(lvl);
 
-            if(lvl >= 5) // good stick
+            if(lvl >= 1 && lvl <= 2) // best stick
             {
                 _contDefCnt = 0;
                 if(_algoAlarm == QUALITY_UNUSUAL)
@@ -435,7 +438,7 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
                     _algoAlarm = NO_ALARM;
                 }
             }
-            else if(lvl >= 1 && lvl <= 4) // defective stick (bad or second level)
+            else if(lvl >= 3 && lvl <= 6) // defective stick (good or bad level)
             {
                 _contDefCnt++;
             }
@@ -662,6 +665,9 @@ void ChainController::getPlcCmd()
     {
         SP_LOG_WARN("timeout...");
         plcConnectState(false);
+        // Force-disconnect the stale socket; net_Modbus::_connectedTimer will auto-retry
+        net_parameter reconnect(NET_ACTIONS::RECONNECT, CALLER::PROC_CTL);
+        emit executeModbusDate(reconnect);
     }
 
 }
@@ -683,62 +689,6 @@ void ChainController::writeHeartBeat()
     net_parameter netp(NET_ACTIONS::WRITE_HEARTBEAT, CALLER::PROC_CTL);
     netp.setValue(NET_PARAS::STATUS_MSG,data);
     emit executeModbusDate(netp);
-}
-
-void ChainController::findDevs()
-{
-    net_parameter netp(NET_ACTIONS::RESEARCH_IP, CALLER::PROC_CTL);
-    emit requestUdpExecute(netp);
-}
-
-void ChainController::handleUdp(const net_result & r_)
-{
-    if(r_.hasContent(NET_RESULTS::NET_RES_DEV_ADDR))
-    {
-        r_.getValue(NET_RESULTS::NET_RES_DEV_ADDR, _plcAddr);
-    }
-    else if(r_.hasContent(NET_RESULTS::NET_RES_DEV_IP))
-    {
-        QMap<PLC_TYPE,QString> ipMap;
-        r_.getValue(NET_RESULTS::NET_RES_DEV_IP, ipMap);
-        QString plcIp = ipMap.value(ipMap.firstKey());
-
-        // Filter: only process discovery responses matching this chain's expected PLC IP
-        if (plcIp != _expectedPlcIp)
-            return;
-
-        //set line name
-        QStringList l = plcIp.split(".");
-        ipToLineName(l[2]);
-        if(ipMap.firstKey() == PLC_TYPE::PACK)
-        {
-            if(_plcAddr == SP_GRAINBUDS_SLAVE_ADDR)
-            {
-                SP_LOG_INFO("plc slave_id is: " + QString::number(_plcAddr));
-                SP_LOG_INFO("plc ip is:" + plcIp);
-                SP_LOG_INFO("plc type is:" + QString::number(ipMap.firstKey()));
-                net_parameter netp(NET_ACTIONS::PLC_FINDED, CALLER::PROC_CTL);
-                netp.setValue(NET_PARAS::SLAVE_ADDR,_plcAddr);
-                emit executeModbusDate(netp);
-                _findAllDevTimer->stop();
-            }
-        }
-    }
-    else if(r_.hasContent(NET_RESULTS::NET_RES_FIRM_VER))
-    {
-        QMap<PLC_TYPE,int> vp;
-        r_.getValue(NET_RESULTS::NET_RES_FIRM_VER, vp);
-        int plcVer = vp.value(vp.firstKey());
-        int curVer = _curVerMap["WS01" + _lineName + "-" + dev_name_map[vp.firstKey()]];
-        if(curVer != plcVer)
-            emit updateCurVerToDB("WS01" + _lineName + "-" + dev_name_map[vp.firstKey()],plcVer);
-
-        int updateVer = _updateVerMap["WS01" + _lineName + "-" + dev_name_map[vp.firstKey()]];
-        if(updateVer == plcVer)
-            emit needUpdatePlc("WS01" + _lineName + "-" + dev_name_map[vp.firstKey()],0);
-        else if(updateVer != 0 && updateVer != plcVer)
-            emit needUpdatePlc("WS01" + _lineName + "-" + dev_name_map[vp.firstKey()],1);
-    }
 }
 
 void ChainController::handleNetwork(const net_result & r_)
@@ -867,18 +817,20 @@ void ChainController::handleNetwork(const net_result & r_)
 
     if(isTimeOut)
     {
-        _isPlcOnline = false;
         _continusQueryStatTimeOut++;
         if(_continusQueryStatTimeOut > _maxTimeOutCnt)
         {
             _continusQueryStatTimeOut = 0;
             _getCmdTimer->stop();
-            _findAllDevTimer->start();
+            setPlcOnline(false);
+            // Force-disconnect the stale socket; net_Modbus::_connectedTimer will auto-retry
+            net_parameter netp(NET_ACTIONS::RECONNECT, CALLER::PROC_CTL);
+            emit executeModbusDate(netp);
         }
     }
     else
     {
-        _isPlcOnline = true;
+        setPlcOnline(true);
         _continusQueryStatTimeOut = 0;
     }
 }
@@ -888,113 +840,21 @@ void ChainController::plcConnectState(bool state)
     _continusQueryStatTimeOut = 0;
     if(state)
     {
-        net_parameter netp(NET_ACTIONS::PLC_CONNECTED, CALLER::PROC_CTL);
-        emit requestUdpExecute(netp);
         _getCmdTimer->start();
-        _continusQueryStatTimeOut = 0;
-        _findAllDevTimer->stop();
-        _isPlcOnline = true;
+        setPlcOnline(true);
         _lastModbusResponseTime = QDateTime::currentDateTime();
+        reset();
     }
     else
     {
         _getCmdTimer->stop();
-        _findAllDevTimer->start();
-        _plcAddr = -1;
-        _isPlcOnline = false;
+        setPlcOnline(false);
     }
-    emit plcOnlineChanged(_isPlcOnline);
-}
-
-bool ChainController::isIpOnline(QString ip_)
-{
-    bool onLine = false;
-    QProcess *cmd = new QProcess;
-#ifdef _LINUX
-    QString strArg = "ping -s 1 -c 1 " + ip_;        //linux平台下的格式
-#else
-    QString strArg = "ping " + ip_ + " -n 1 -w " + QString::number(10) ;  //windows下的格式
-#endif
-    cmd->start(strArg);
-    cmd->waitForReadyRead();
-    cmd->waitForFinished();
-    QString retStr = cmd->readAll();
-    if (retStr.indexOf("TTL",0,Qt::CaseInsensitive) != -1)
-    {
-        SP_LOG_INFO(ip_ + " is online!");
-        onLine = true;
-    }
-    return onLine;
 }
 
 
 
-bool ChainController::ipToLineName(QString ip_)
-{
-    bool ret = true;
-    _lineName.clear();
-    int no = ip_.toInt() - 1 -28;
-    if(no > 71)
-    {
-        return false;
-    }
-    int lno = no / 12;
-    switch (lno) {
-    case 0:
-        _lineName = "A";
-        break;
-    case 1:
-        _lineName = "B";
-        break;
-    case 2:
-        _lineName = "C";
-        break;
-    case 3:
-        _lineName = "D";
-        break;
-    case 4:
-        _lineName = "E";
-        break;
-    case 5:
-        _lineName = "F";
-        break;
-    default:
-        ret = false;
-        break;
-    }
 
-    int sno = no % 12;
-    int lr =  sno / 6;
-    if(lr > 0)
-        _lineName += "R";
-    else
-        _lineName += "L";
-    sno = sno % 6;
-    switch (sno) {
-    case 0:
-        _lineName += "1";
-        break;
-    case 1:
-        _lineName += "2";
-        break;
-    case 2:
-        _lineName += "3";
-        break;
-    case 3:
-        _lineName += "4";
-        break;
-    case 4:
-        _lineName += "5";
-        break;
-    case 5:
-        _lineName += "6";
-        break;
-    default:
-        ret = false;
-        break;
-    }
-    return ret;
-}
 
 void ChainController::devVerReady(QStringList l_)
 {

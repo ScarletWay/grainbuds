@@ -35,6 +35,7 @@ public:
     ~net_Modbus();
 
     void setConnectionInfo(const QString &ip, int port);
+    void setSlaveAddress(uint16_t addr) { _slaveID = addr; }
     void setLabel(const QString &label) { _label = label; }
 
 signals:

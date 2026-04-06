@@ -37,6 +37,7 @@ public:
     ~net_module();
 
     void setLabel(const QString &label);
+    void setSlaveAddress(uint16_t addr);
 
 public slots:
     // caller can connect its signal to this slot

@@ -53,6 +53,14 @@ MainWindow::MainWindow(LicenseTimeGuard *timeGuard, LicenseManager *licenseManag
     ui->statusbar->addWidget(_statusVersionLabel, 1);
     ui->statusbar->addPermanentWidget(_statusLicenseLabel);
 
+    // Setup realtime clock
+    _clockTimer = new QTimer(this);
+    connect(_clockTimer, &QTimer::timeout, this, [this]() {
+        ui->lbl_clock->setText(QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss"));
+    });
+    _clockTimer->start(500);
+    ui->lbl_clock->setText(QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss"));
+
     //log
     _logger = Log4Qt::Logger::rootLogger();
     switch (Log_Level_map[SP_GRAINBUDS_GET_LOG_LEVEL]) {
@@ -139,6 +147,9 @@ MainWindow::MainWindow(LicenseTimeGuard *timeGuard, LicenseManager *licenseManag
                 if (_panels[i].txt_spMsg)
                     _panels[i].txt_spMsg->append(TEXT_LOG(QStringLiteral("系统时间异常，检测已停止")));
             }
+        });
+        connect(_timeGuard, &LicenseTimeGuard::daysRemainingUpdated, this, [this](int /*daysLeft*/) {
+            updateLicenseLabel();
         });
     }
 
@@ -313,8 +324,8 @@ void MainWindow::updateLicenseLabel()
         _statusLicenseLabel->setText("License: FOREVER");
         break;
     case LicenseManager::Valid: {
-        int days = _licenseManager->daysRemaining();
         QDate exp = _licenseManager->expireDate();
+        int days = exp.isValid() ? QDate::currentDate().daysTo(exp) : 0;
         QString text = QString("License: %1 days left (exp: %2)")
                            .arg(days)
                            .arg(exp.toString("yyyy-MM-dd"));

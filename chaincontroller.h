@@ -120,7 +120,7 @@ signals:
     void algoInit();
 
     void executeModbusDate(const net_parameter &);
-    void requestUdpExecute(const net_parameter &);
+
 
     void writePlcIp(QString,QString,int);
     void writeIpToDB(QString,QString,int);
@@ -140,7 +140,7 @@ public slots:
     void setTriggerSW();
     void singleTrigger();
     void resetStatus();
-    void handleUdp(const net_result &);
+
 
 private slots:
     void handleNewImage(GX_FRAME_CALLBACK_PARAM &);
@@ -160,7 +160,6 @@ private slots:
     void newConnection();
     void socketDisconnect();
     void getPlcCmd();
-    void findDevs();
     void devVerReady(QStringList);
 
     void handleNetwork(const net_result &);
@@ -178,8 +177,7 @@ private:
     void initSerialport();
     void triggerhandler();
     void generateStatus();
-    bool isIpOnline(QString);
-    bool ipToLineName(QString);
+
     void writeHeartBeat();
     float calcAvgBri(ALGO_TYPE);
     void startAdjustMode();
@@ -242,19 +240,16 @@ private:
 
     net_module * _netModbus = nullptr;
 
-    QString _expectedPlcIp;  // This chain's target PLC IP for UDP discovery filtering
+
 
     net_module * _netTcpClient = nullptr;
     QTimer * _getCmdTimer = nullptr;
-    QTimer * _findAllDevTimer = nullptr;
     bool    _waitTrigSync = true;
     int     _continusQueryStatTimeOut = 0;
-    int     _maxTimeOutCnt = 5;
-    QString _lineName;
-
+    int     _maxTimeOutCnt = 2;
     QMap<QString,int> _updateVerMap;
     QMap<QString,int> _curVerMap;
-    uint16_t _plcAddr = -1;
+
     bool _algoBusy = false;
     int _contInpFrameCnt = 0;
     int _contFrontTrigErr = 0;
@@ -278,6 +273,12 @@ private:
     bool _setExpMode = false;
     QList<float>    _amBriList;
     bool _isPlcOnline = false;
+    void setPlcOnline(bool online) {
+        if (_isPlcOnline != online) {
+            _isPlcOnline = online;
+            emit plcOnlineChanged(_isPlcOnline);
+        }
+    }
     QDateTime _lastModbusResponseTime;
 
     // Camera members
