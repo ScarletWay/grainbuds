@@ -11,10 +11,12 @@
 #include "licensetimeguard.h"
 #include "licensemanager.h"
 #include "licensedialog.h"
+#include "settingsdialog.h"
 #include <QSettings>
 #include <QCloseEvent>
 #include <QJsonObject>
 #include <QComboBox>
+#include <QPushButton>
 
 
 extern char * VERSION;
@@ -46,10 +48,34 @@ MainWindow::MainWindow(LicenseTimeGuard *timeGuard, LicenseManager *licenseManag
     setWindowFlags(Qt::FramelessWindowHint);
     showMaximized();
 
-    // Setup status bar labels for version and license info
+    // Setup status bar: settings button (left), version label (center), license label (right)
+    _statusSettingsBtn = new QPushButton(QStringLiteral("⚙ 设置"), this);
+    _statusSettingsBtn->setFlat(true);
+    _statusSettingsBtn->setCursor(Qt::PointingHandCursor);
+    _statusSettingsBtn->setStyleSheet("QPushButton { font-size: 12pt; padding: 2px 10px; }"
+                                      "QPushButton:hover { background: #ddd; }");
+    connect(_statusSettingsBtn, &QPushButton::clicked, this, [this]() {
+        if (!_settingsDialog) {
+            _settingsDialog = new SettingsDialog(_licenseManager, this);
+            connect(_settingsDialog, &SettingsDialog::imageSaveModeLeftChanged, this, [this](ImageSaveMode mode) {
+                _imageSaveModeLeft = mode;
+                if (_controller)
+                    _controller->setImageSaveMode(CAM_LEFT, mode);
+            });
+            connect(_settingsDialog, &SettingsDialog::imageSaveModeRightChanged, this, [this](ImageSaveMode mode) {
+                _imageSaveModeRight = mode;
+                if (_controller)
+                    _controller->setImageSaveMode(CAM_RIGHT, mode);
+            });
+        }
+        _settingsDialog->refreshLicenseInfo();
+        _settingsDialog->exec();
+    });
+
     _statusVersionLabel = new QLabel(this);
     _statusLicenseLabel = new QLabel(this);
     _statusLicenseLabel->setAlignment(Qt::AlignRight);
+    ui->statusbar->addWidget(_statusSettingsBtn);
     ui->statusbar->addWidget(_statusVersionLabel, 1);
     ui->statusbar->addPermanentWidget(_statusLicenseLabel);
 
@@ -202,8 +228,8 @@ void MainWindow::initController()
         lbl->setStyleSheet(connected ? "color: green;" : "color: red;");
     });
     connect(this, &MainWindow::algoInit, _controller, &GrainBudsController::algoInit);
-    connect(_controller, &GrainBudsController::newFrame, this, [this](CameraSource src, GX_FRAME_CALLBACK_PARAM & pf, ALGO_TYPE type) {
-        handleShowImage(src, pf, type);
+    connect(_controller, &GrainBudsController::newFrame, this, [this](CameraSource src, const QImage &image, ALGO_TYPE type) {
+        handleShowImage(src, image, type);
     });
 
     // BlindGrab PLC signals
@@ -229,6 +255,10 @@ void MainWindow::initController()
 
 MainWindow::~MainWindow()
 {
+    delete logTimer;
+    delete outputTimer;
+    delete _algoIni;
+    delete _appIni;
     if(picData8bit)
         delete []picData8bit;
     for(int i = 0; i < 2; ++i)
@@ -287,21 +317,18 @@ void MainWindow::updateLicenseLabel()
     switch (st) {
     case LicenseManager::Forever:
         _statusLicenseLabel->setStyleSheet("color: green; font-weight: bold;");
-        _statusLicenseLabel->setText("License: FOREVER");
+        _statusLicenseLabel->setText(QStringLiteral("License: 永久授权"));
         break;
     case LicenseManager::Valid: {
         QDate exp = _licenseManager->expireDate();
         int days = exp.isValid() ? QDate::currentDate().daysTo(exp) : 0;
-        QString text = QString("License: %1 days left (exp: %2)")
-                           .arg(days)
-                           .arg(exp.toString("yyyy-MM-dd"));
         if (days < 30)
             _statusLicenseLabel->setStyleSheet("color: red; font-weight: bold;");
         else if (days < 90)
             _statusLicenseLabel->setStyleSheet("color: orange; font-weight: bold;");
         else
             _statusLicenseLabel->setStyleSheet("color: green; font-weight: bold;");
-        _statusLicenseLabel->setText(text);
+        _statusLicenseLabel->setText(QStringLiteral("License: 临时授权"));
         break;
     }
     case LicenseManager::Expired:
@@ -373,7 +400,7 @@ void MainWindow::updateLogPath()
     QDir dir;
     QString path = QCoreApplication::applicationDirPath() + "/logs/";
     if(!dir.mkpath(path))
-        qDebug()<<"log path create fail";
+        SP_LOG_WARN("log path create fail");
     if(_logPath.isEmpty() || _logPath.compare(path) != 0)
     {
         _logPath = path;
@@ -426,7 +453,7 @@ bool MainWindow::isConnectedToNetwork()
 }
 
 
-void MainWindow::handleShowImage(CameraSource src, GX_FRAME_CALLBACK_PARAM &pf, ALGO_TYPE type)
+void MainWindow::handleShowImage(CameraSource src, const QImage &image, ALGO_TYPE type)
 {
     CameraPanel & panel = panelFor(src);
 
@@ -435,45 +462,11 @@ void MainWindow::handleShowImage(CameraSource src, GX_FRAME_CALLBACK_PARAM &pf, 
 
     SP_LOG_INFO("show img start");
     try {
-        QImage image;
-        cv::Mat mat;
-        cv::Mat tmp(pf.nHeight, pf.nWidth, CV_8UC1, (void*)pf.pImgBuf);
-        if (pf.nPixelFormat == GX_PIXEL_FORMAT_BAYER_GB8)
-        {
-            cv::cvtColor(tmp, mat, cv::COLOR_BayerGB2RGB);
-        }
-        else if (pf.nPixelFormat == GX_PIXEL_FORMAT_BAYER_RG8)
-        {
-            cv::cvtColor(tmp, mat, cv::COLOR_BayerRG2RGB);
-        }
-        else
-        {
-            tmp.copyTo(mat);
-        }
-
-        switch(mat.type())
-        {
-        case CV_8UC1:
-            image = QImage((const unsigned char*)mat.data, mat.cols, mat.rows, mat.step, QImage::Format_Grayscale8);
-            break;
-        case CV_8UC3:
-            image = QImage((const unsigned char*)mat.data, mat.cols, mat.rows, mat.step, QImage::Format_RGB888);
-            image = image.rgbSwapped();
-            break;
-        case CV_8UC4:
-            image = QImage((const unsigned char*)mat.data, mat.cols, mat.rows, mat.step, QImage::Format_ARGB32);
-            break;
-        default:
-            break;
-        }
         QImage objImgScaled = image.scaled(targetLabel->width(), targetLabel->height(), Qt::IgnoreAspectRatio, Qt::FastTransformation);
         targetLabel->setPixmap(QPixmap::fromImage(objImgScaled));
     } catch (const std::exception& e) {
         SP_LOG_WARN("handleShowImage exception: " + QString(e.what()));
     }
-    // Free the display buffer (owned exclusively by this event)
-    delete[] static_cast<const char*>(pf.pImgBuf);
-    pf.pImgBuf = nullptr;
     SP_LOG_INFO("show img end");
 }
 

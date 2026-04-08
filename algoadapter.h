@@ -29,6 +29,7 @@ class algoAdapter : public QObject
     Q_OBJECT
 public:
     algoAdapter(ALGO_TYPE type_, CameraSource camSource = CAM_LEFT);
+    ~algoAdapter();
     QString getStatData() { return _statString; }
     void setSingleDebug(bool);
     bool isAlgoRunning() {return _isAlgoRunning;}

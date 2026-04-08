@@ -17,18 +17,22 @@ ThreadableObject::ThreadableObject(IMoveable * obj_) : ThreadableObject()
 
 ThreadableObject::~ThreadableObject()
 {
-    if (!_workerThread->isFinished() && _workerThread != nullptr)
+    if (_workerThread != nullptr && !_workerThread->isFinished())
     {
         _workerThread->terminate();
         _workerThread->wait();
-        SP_LOG_DEBUG("Destory ThreadableObject");
-        delete _workerThread;
-        _workerThread = nullptr;
     }
+    SP_LOG_DEBUG("Destory ThreadableObject");
+    delete _workerThread;
+    _workerThread = nullptr;
 }
 
 void ThreadableObject::setThreadObj(IMoveable * obj_)
 {
+    if (_obj) {
+        disconnect(_workerThread, &QThread::finished, _obj, &QObject::deleteLater);
+        _obj->deleteLater();
+    }
     _obj = obj_;
     _obj->moveToThread(_workerThread);
     connect(_workerThread, &QThread::finished, _obj, &QObject::deleteLater);

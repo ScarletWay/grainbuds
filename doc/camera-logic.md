@@ -184,14 +184,15 @@ struct GX_FRAME_CALLBACK_PARAM {
 ```
 handleNewImage(GX_FRAME_CALLBACK_PARAM)
     │
-    ├── 1. Copy frame buffer: memcpy(p, pframe.pImgBuf, picSize)
+    ├── 1. Copy raw Bayer frame buffer
     │      If status != SUCCESS → fill buffer with white (0xFF)
     │      Track _contInpFrameCnt for incomplete frames
     │
-    ├── 2. Emit showFrame(pframe) → UI display
+    ├── 2. Convert Bayer → RGB via OpenCV (in ChainController)
+    │      Sets nPixelFormat = 0 to mark as already converted
     │
     ├── 3. Create FRAME_MSG structure:
-    │      { type, nWidth, nHeight, nPixelFormat, pImgBuf, time }
+    │      { type, nWidth, nHeight, nPixelFormat(=0), pImgBuf(RGB), time }
     │
     ├── 4. Alternate between AM and AC:
     │      if (_isMeetFLD)
@@ -202,20 +203,30 @@ handleNewImage(GX_FRAME_CALLBACK_PARAM)
     │          append to _amImgList
     │      toggle _isMeetFLD
     │
-    └── 5. Optional: saveImageToRamdisk(fm) → /run/user/1000/
+    └── 5. Emit newImage(SaveImageRequest) → ImageHandler thread
+           ImageHandler saves to ramdisk (SP_GRAINBUDS_RAMDISK_PATH,
+           default /mnt/ramdisk), optionally to local disk, then
+           emits imageReady(QImage) → GrainBudsController::newFrame
+           → MainWindow::handleShowImage
 ```
 
 ### 4.2 Bayer to RGB Conversion
 
-Performed in `algoAdapter::callAlgo()` using OpenCV:
+Performed in `ChainController::handleNewImage()` using OpenCV, **before** the frame is dispatched to algorithm threads or the image handler:
 
 ```cpp
-cv::Mat tmp(nHeight, nWidth, CV_8UC1, (void*)pImgBuf);
-if (nPixelFormat == GX_PIXEL_FORMAT_BAYER_GB8)
+cv::Mat tmp(pframe.nHeight, pframe.nWidth, CV_8UC1, pRaw);
+cv::Mat mat;
+if (pframe.nPixelFormat == GX_PIXEL_FORMAT_BAYER_GB8)
     cv::cvtColor(tmp, mat, cv::COLOR_BayerGB2RGB);
-else if (nPixelFormat == GX_PIXEL_FORMAT_BAYER_RG8)
+else if (pframe.nPixelFormat == GX_PIXEL_FORMAT_BAYER_RG8)
     cv::cvtColor(tmp, mat, cv::COLOR_BayerRG2RGB);
+else
+    tmp.copyTo(mat);
+pframe.nPixelFormat = 0; // mark as already converted RGB
 ```
+
+All downstream consumers (algorithm threads, ImageHandler, UI) receive pre-converted RGB data.
 
 ### 4.3 Frame Alternation (Dual-Light Inspection)
 
@@ -250,11 +261,18 @@ _am_u.spp = 3;       // 3 samples per pixel (R, G, B)
 
 ## 5. Image Display in UI
 
-`showFrame` signal → `handleShowImage()` in MainWindow:
-1. Receives `GX_FRAME_CALLBACK_PARAM` from ChainController
-2. Converts Bayer to RGB via OpenCV
-3. Displays in corresponding `ImageLabel` widget (left/right panel)
-4. Updates status labels
+The display pipeline goes through the `ImageHandler` (dedicated low-priority thread):
+
+1. `ChainController::handleNewImage()` creates a `SaveImageRequest` with an owned copy of the RGB image data.
+2. Emits `newImage(SaveImageRequest)` → `ImageHandler::handleImage()` on the worker thread.
+3. `ImageHandler` saves images to ramdisk and optionally to local disk, then converts to `QImage` and emits `imageReady(CameraSource, QImage, ALGO_TYPE)`.
+4. `GrainBudsController` forwards `imageReady` → `newFrame(CameraSource, QImage, ALGO_TYPE)` to MainWindow.
+5. `MainWindow::handleShowImage()` picks the target label based on `ALGO_TYPE`:
+   - `ALGO_TYPE::AM` → `imglbl_am` (backlight image label)
+   - `ALGO_TYPE::AC` → `imglbl_ac` (frontlight image label)
+6. Scales and displays via `QPixmap::fromImage()`.
+
+Each `CameraPanel` has **two image labels**: `imglbl_ac` (frontlight) and `imglbl_am` (backlight), showing both lighting views simultaneously.
 
 `cameraOnlineChanged(bool)` updates the camera status indicator (green = online, red = offline).
 
@@ -322,11 +340,11 @@ float brightness = cv::mean(imgGray(roi)).val[0];
 | AM max brightness | `amMaxBri` | 50 | Upper target for backlight calibration |
 | AM min brightness | `amMinBri` | 46 | Lower target for backlight calibration |
 | AC standard brightness | `standAcBri` | 240 | Frontlight target brightness |
-| Light max brightness | `amLightMaxBri` | 60 | Runtime monitoring upper limit |
+| Light max brightness | `amLightMaxBri` | 80 | Runtime monitoring upper limit |
 | Light min brightness | `amLightMinBri` | 20 | Runtime monitoring lower limit |
 | Smoothing window | `briCalcCnt` | 50 | Number of frames for rolling average |
-| ROI center X | `briXpoint` | 639 | Measurement region X |
-| ROI center Y | `briYpoint` | 170 | Measurement region Y |
+| ROI center X | `briXpoint` | 0 | Measurement region X |
+| ROI center Y | `briYpoint` | 0 | Measurement region Y |
 
 ### 7.3 Exposure Calibration Flow
 
@@ -352,21 +370,25 @@ float brightness = cv::mean(imgGray(roi)).val[0];
 ```
 Main Thread (Qt Event Loop)
 ├── MainWindow (UI display, status labels)
-└── GrainBudsController (Singleton Coordinator)
+└── GrainBudsController (Coordinator, lives on main thread)
     │
-    ├── ChainController[LEFT] ─── QThread
+    ├── ImageHandler ──────────── QThread (LowPriority)
+    │   (shared: saves images, converts to QImage for display)
+    │
+    ├── ChainController[LEFT] ── QThread
     │   ├── algoAdapter [AC] ──── QThread (NormalPriority)
     │   ├── algoAdapter [AM] ──── QThread (NormalPriority)
     │   └── net_module [Modbus] ─ QThread (TimeCriticalPriority)
     │
-    └── ChainController[RIGHT] ── QThread
+    └── ChainController[RIGHT] ─ QThread
         ├── algoAdapter [AC] ──── QThread (NormalPriority)
         ├── algoAdapter [AM] ──── QThread (NormalPriority)
         └── net_module [Modbus] ─ QThread (TimeCriticalPriority)
 ```
 
 - **Camera callbacks** (`OnFrameCallbackFun`, `OnDeviceOfflineCallbackFun`) are C-style callbacks from the SDK, which cross-thread emit Qt signals to the ChainController's event loop.
-- **Frame processing** (`handleNewImage`) runs on the ChainController thread.
+- **Frame processing** (`handleNewImage`) runs on the ChainController thread. Bayer→RGB conversion is performed here before dispatching.
+- **Image persistence & display**: `SaveImageRequest` signals are sent to the shared `ImageHandler` thread, which saves to ramdisk/disk and emits display-ready `QImage` back to `GrainBudsController` → `MainWindow`.
 - **Algorithm calls** are emitted as signals to algorithm adapter threads.
 - **Queue management**: `_amImgList` and `_acImgList` hold frames awaiting processing; at most 2 frames in flight (one being processed, one queued).
 
@@ -386,7 +408,7 @@ Main Thread (Qt Event Loop)
 | 244 | `QUALITY_UNUSUAL` | Defect rate too high | >30 consecutive low-quality sticks |
 | 245 | `INCOMP_FRAME` | Incomplete frame received | >2 consecutive `GX_FRAME_STATUS_INCOMPLETE` |
 | 246 | `TRIG_ERR` | Trigger synchronization error | Wrong frame count per cycle |
-| 247 | `LIGHT_ERR` | Brightness out of range | Average brightness > 60 or < 20 |
+| 247 | `LIGHT_ERR` | Brightness out of range | Average brightness > 80 or < 20 |
 
 ### 9.2 Incomplete Frame Handling
 
@@ -425,14 +447,14 @@ When `GX_FRAME_STATUS_INCOMPLETE` is received:
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `amExp` | 10 | Initial AM exposure |
-| `amGain` | 10 | Initial AM gain (dB) |
+| `amExp` | 1 | Initial AM exposure |
+| `amGain` | 1 | Initial AM gain (dB) |
 | `isAutoTrig` | false | false = hardware trigger, true = software trigger |
-| `isStream` | true | Stream mode enabled |
-| `briXpoint` | 639 | Brightness ROI center X |
-| `briYpoint` | 170 | Brightness ROI center Y |
+| `isStream` | false | Stream mode enabled |
+| `briXpoint` | 0 | Brightness ROI center X |
+| `briYpoint` | 0 | Brightness ROI center Y |
 | `briCalcCnt` | 50 | Brightness smoothing window (frames) |
-| `amLightMaxBri` | 60 | Runtime light max brightness |
+| `amLightMaxBri` | 80 | Runtime light max brightness |
 | `amLightMinBri` | 20 | Runtime light min brightness |
 | `standAcBri` | 240 | Standard AC (frontlight) brightness |
 | `backCoef` | 1 | Back light coefficient |
@@ -440,7 +462,7 @@ When `GX_FRAME_STATUS_INCOMPLETE` is received:
 | `camOffsetCnt` | 11 | Camera offset frame count |
 | `isShowImg` | true | Show camera image in UI |
 | `saveAllPic` | false | Save all captured images |
-| `saveErrPicByTrig` | true | Save error images per trigger |
+| `saveErrPicByTrig` | false | Save error images per trigger |
 | `ramdiskPath` | /mnt/ramdisk | RAM disk path for temp images |
 | `fakepic` | false | Use fake pictures (testing) |
 | `faketest` | false | Fake test mode |
@@ -485,11 +507,12 @@ When `GX_FRAME_STATUS_INCOMPLETE` is received:
 
 | File | Camera Responsibility |
 |------|----------------------|
-| `chaincontroller.h/.cpp` | Camera lifecycle, frame capture, trigger control, exposure calibration, alarm management |
-| `algoadapter.h/.cpp` | Bayer→RGB conversion, algorithm invocation with camera frames |
+| `chaincontroller.h/.cpp` | Camera lifecycle, frame capture, Bayer→RGB conversion, trigger control, exposure calibration, alarm management |
+| `algoadapter.h/.cpp` | Algorithm invocation with pre-converted RGB frames |
+| `imagehandler.h/.cpp` | Async image persistence (ramdisk + local disk) and QImage conversion for UI display |
 | `grainbudssetting.h/.cpp` | Camera parameter persistence (INI read/write) |
-| `grainbudscontroller.h/.cpp` | Creates and coordinates LEFT/RIGHT ChainControllers |
-| `mainwindow.h/.cpp` | Camera image display, online status UI |
+| `grainbudscontroller.h/.cpp` | Creates and coordinates LEFT/RIGHT ChainControllers, owns shared ImageHandler |
+| `mainwindow.h/.cpp` | Camera image display (two labels per panel: AM + AC), online status UI |
 | `imagelabel.h/.cpp` | Camera image rendering widget |
 | `gxView/GxIAPI.h` | Galaxy camera SDK API definitions |
 | `gxView/DxImageProc.h` | Galaxy image processing definitions |

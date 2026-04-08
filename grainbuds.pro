@@ -51,7 +51,9 @@ SOURCES += main.cpp\
     licensetimeguard.cpp \
     licensemanager.cpp \
     licensedialog.cpp \
-    spmloader.cpp
+    spmloader.cpp \
+    settingsdialog.cpp \
+    imagehandler.cpp
 
 HEADERS  += mainwindow.h \
     unistdclose.h \
@@ -93,10 +95,13 @@ HEADERS  += mainwindow.h \
     licensetimeguard.h \
     licensemanager.h \
     licensedialog.h \
-    spmloader.h
+    spmloader.h \
+    settingsdialog.h \
+    imagehandler.h
 
 FORMS    += mainwindow.ui \
-    licensedialog.ui
+    licensedialog.ui \
+    settingsdialog.ui
 
 include($$PWD/algo/algo.pri)
 

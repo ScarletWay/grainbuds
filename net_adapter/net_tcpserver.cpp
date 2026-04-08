@@ -60,13 +60,14 @@ MyTcpServer::MyTcpServer(const QString &ip, int port, QTcpServer *parent) : QTcp
 MyTcpServer::~MyTcpServer()
 {
     this->close();
-    QList<MyTcpSocket*>::iterator it = m_socketList.begin();
-    for (; it != m_socketList.end(); )
+    for (MyTcpSocket* sock : m_socketList)
     {
-        MyTcpSocket* sock = *it;
-        m_socketList.erase(it++);
+        QThread *t = sock->thread();
+        if (t && t != this->thread()) {
+            t->quit();
+            t->wait();
+        }
         delete sock;
-        sock = NULL;
     }
     m_socketList.clear();
 }
@@ -95,8 +96,9 @@ void MyTcpServer::incomingConnection(qintptr socketDescriptor)
     connect(socket, &MyTcpSocket::readyRead, this, &MyTcpServer::ReadAndParseData);
     connect(socket, &MyTcpSocket::disconnected, this, &MyTcpServer::SocketDisconn);
     connect(this, &MyTcpServer::sendData, socket, &MyTcpSocket::sendData);
-    QThread *thread = new QThread(socket);
+    QThread *thread = new QThread();
     connect(socket, &MyTcpSocket::disconnected, thread, &QThread::quit);
+    connect(thread, &QThread::finished, thread, &QThread::deleteLater);
     socket->moveToThread(thread);
     thread->start();
     emit socketConnect();
@@ -105,11 +107,9 @@ void MyTcpServer::incomingConnection(qintptr socketDescriptor)
 void MyTcpServer::SocketDisconn()
 {
     MyTcpSocket* socket = (MyTcpSocket*)sender();
-    QList<MyTcpSocket*>::iterator it = m_socketList.begin();
     emit socketDisConnect();
-    m_socketList.erase(it);
-    delete socket;
-    socket = NULL;
+    m_socketList.removeOne(socket);
+    socket->deleteLater();
 }
 
 net_TcpServer::net_TcpServer() :_port(9100)

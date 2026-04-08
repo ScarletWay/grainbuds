@@ -42,20 +42,22 @@ enum {
 
 ## PLC Result Protocol
 
-The combined result sent to PLC encodes both quality and head direction:
+The combined result sent to PLC encodes both quality and head direction. Higher PLC value = higher quality (good product).
 
-| PLC Value | Quality | Head Direction |
-|-----------|---------|----------------|
-| 6         | Bad     | Left           |
-| 5         | Bad     | Right          |
-| 4         | Good    | Left           |
-| 3         | Good    | Right          |
-| 2         | Best    | Left           |
-| 1         | Best    | Right          |
-| 0         | No stick| —              |
+> **Note:** The algo level naming (0=Best, 3=Bad) describes the algo's internal grading. The PLC protocol uses separate quality terms: Good (rank 3, PLC 5–6), Second (rank 2, PLC 3–4), Bad (rank 1, PLC 1–2). The mapping inverts the ordering: algo level 0 (Best) → PLC rank 1 (Bad), algo level 3 (Bad) → PLC rank 3 (Good).
+
+| PLC Value | Quality (PLC) | Head Direction |
+|-----------|---------------|----------------|
+| 6         | Good          | Left           |
+| 5         | Good          | Right          |
+| 4         | Second        | Left           |
+| 3         | Second        | Right          |
+| 2         | Bad           | Left           |
+| 1         | Bad           | Right          |
+| 0         | No stick      | —              |
 
 ## Mapping: Algo Level → PLC Value
 
-1. Map algo level to quality rank: `-1`→0 (no stick), `0`→1 (best), `{1,2}`→2 (good), `3`→3 (bad)
+1. Map algo level to quality rank: `-1`→0 (no stick), `0`→1 (bad), `{1,2}`→2 (second), `3`→3 (good)
 2. Read head direction from `res.stat & 0x20`: clear = right, set = left
 3. Encode: `plc_value = rank * 2 - (headLeft ? 0 : 1)`

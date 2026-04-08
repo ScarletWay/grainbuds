@@ -25,6 +25,7 @@
 #include <QDebug>
 #include <QScrollBar>
 #include "algoadapter.h"
+#include "imagehandler.h"
 #include "grainbudsclientmsgcode.h"
 #include "grainbudsalgoresults.h"
 #include "qunsortedmap.h"
@@ -132,6 +133,7 @@ signals:
     void stickLevel(int);
     void plcOnlineChanged(bool connected);
     void cameraOnlineChanged(bool connected);
+    void newImage(const SaveImageRequest &req);
 
 public slots:
     void init();
@@ -169,7 +171,6 @@ private slots:
 
 private:
     void reset();
-    void saveImageToRamdisk(const FRAME_MSG &fm, ALGO_TYPE type);
     void generateStatus();
 
     void writeHeartBeat();
@@ -276,9 +277,8 @@ private:
     QDateTime _lastModbusResponseTime;
 
     // Camera members
-    static ChainController* _mypoint;
-    static int _frontTrigCnt;
-    static int _faInpFrmCnt;
+    int _frontTrigCnt = 0;
+    int _faInpFrmCnt = 0;
     GX_STATUS _camStats[2];
     GX_DEV_HANDLE _hDevice[2];
     GX_OPEN_PARAM _stOpenParam[2];

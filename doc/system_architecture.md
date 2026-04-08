@@ -161,15 +161,16 @@ When both the AM result and AC result are available for a stick (both `_amlvlLis
 
 ### 4.1 GUI Layer (MainWindow)
 - **mainwindow.cpp / .h / .ui** — Single window with **two camera panels** (`CameraPanel _panels[2]`), one for Left and one for Right.
-- Each `CameraPanel` holds UI widget pointers: image label (`imglbl`), position label, income/good/rate counters, message log, and reset button.
+- Each `CameraPanel` holds UI widget pointers: two image labels (`imglbl_ac` for frontlight, `imglbl_am` for backlight), position label, income/good/rate counters, message log, and reset button.
 - MainWindow creates a single `GrainBudsController` (the "general") and connects to its `CameraSource`-tagged signals. It does **not** create controllers or threads directly.
-- Camera frames are displayed on the corresponding `imglbl` via `handleShowImage()`, converting raw Bayer data to RGB using OpenCV.
+- Camera frames are displayed on the corresponding image label via `handleShowImage()`, which receives pre-converted RGB `QImage` from `ImageHandler` through `GrainBudsController::newFrame`. The `ALGO_TYPE` determines which label is used: AM → `imglbl_am`, AC → `imglbl_ac`.
 
 ### 4.2 General Controller (GrainBudsController)
-- **grainbudscontroller.cpp / .h** — Singleton "general" that lives on the **main thread**.
+- **grainbudscontroller.cpp / .h** — "General" coordinator that lives on the **main thread**.
 - Creates and owns **two `ChainController` instances** (Left / Right), each on its own `QThread`.
+- Creates and owns a shared **`ImageHandler`** on a low-priority thread. Both chains emit `newImage(SaveImageRequest)` to this handler, which saves images to ramdisk/local disk and emits display-ready `QImage` signals forwarded to MainWindow as `newFrame(CameraSource, QImage, ALGO_TYPE)`.
 - Manages the **BlindGrab PLC** via a dedicated `net_module` (Modbus TCP). Writes process parameters on product type change; polls chain machine settings every 10 seconds to detect external PLC changes. Changes are recorded to the `.spm` file.
-- **Bridges chain ↔ MainWindow**: forwards each `ChainController` signal (e.g. `newMessage`, `stickLevel`, `newFrame`, `plcOnlineChanged`) to MainWindow by re-emitting with a `CameraSource` tag.
+- **Bridges chain ↔ MainWindow**: forwards each `ChainController` signal (e.g. `newMessage`, `stickLevel`, `plcOnlineChanged`) to MainWindow by re-emitting with a `CameraSource` tag.
 - Broadcasts `algoInit` signal down to both chains when the product type changes.
 - Exposes `chainController(CameraSource)` for direct access to a chain (e.g. for `setTriggerHW`).
 
@@ -234,6 +235,8 @@ All 3 Modbus connections are independent master instances with their own `QModbu
 │      ├─ CameraPanel[LEFT]  (UI only, no controller)         │
 │      ├─ CameraPanel[RIGHT] (UI only, no controller)         │
 │      └─ GrainBudsController ("general", lives on main thread)│
+│          ├─ ImageHandler → own thread (LowPriority)          │
+│          │   └─ Save images, convert to QImage for display   │
 │          ├─ BlindGrab net_module → own thread                │
 │          │   └─ Write params / Read settings (10s poll)      │
 │          ├─ owns ChainController[LEFT]  → chain thread       │
@@ -241,14 +244,14 @@ All 3 Modbus connections are independent master instances with their own `QModbu
 ├─────────────────────────────────────────────────────────────┤
 │  Chain Thread (Left)                                        │
 │  └─ ChainController(CAM_LEFT)                               │
-│      ├─ Camera callback → handleNewImage                    │
+│      ├─ Camera callback → handleNewImage (Bayer→RGB here)   │
 │      ├─ Modbus TCP ChainLeft (net_module) → own thread      │
 │      ├─ algo_am (BLD) → own thread                          │
 │      └─ algo_ac (FLD) → own thread                          │
 ├─────────────────────────────────────────────────────────────┤
 │  Chain Thread (Right)                                       │
 │  └─ ChainController(CAM_RIGHT)                              │
-│      ├─ Camera callback → handleNewImage                    │
+│      ├─ Camera callback → handleNewImage (Bayer→RGB here)   │
 │      ├─ Modbus TCP ChainRight (net_module) → own thread     │
 │      ├─ algo_am (BLD) → own thread                          │
 │      └─ algo_ac (FLD) → own thread                          │
@@ -287,12 +290,13 @@ classDiagram
         -GrainBudsController* _controller
         -CameraPanel _panels[2]
         +initController()
-        +handleShowImage(src, pFrame)
+        +handleShowImage(src, image, type)
         +handleGetAlgoResult(src, result)
     }
     class CameraPanel {
         +CameraSource source
-        +QLabel* imglbl
+        +QLabel* imglbl_ac
+        +QLabel* imglbl_am
         +int totalcnt
         +int goodcnt
     }
@@ -300,6 +304,7 @@ classDiagram
         -ChainController* _chains[2]
         -QThread* _chainThreads[2]
         -net_module* _netBlindGrab
+        -ImageHandler* _imageHandler
         +init()
         +resetStatus()
         +sendBlindGrabParam(data)
@@ -361,6 +366,8 @@ Camera captures frame (hardware trigger from PLC)
         │
 ChainController.handleNewImage()
         │
+        ├──► Bayer → RGB conversion (OpenCV, in ChainController)
+        │
         ├──► Frame 1 (m/AM): mono-color image → _amImgList → algo_am (BLD thread)
         │                                                        │
         │                                                        ▼
@@ -374,6 +381,10 @@ ChainController.handleNewImage()
         │                                                   GrainBudsResult(AC)
         │                                                        │
         │                                                   _aclvlList.append()
+        │
+        ├──► emit newImage(SaveImageRequest) → ImageHandler (LowPriority thread)
+        │       → save to ramdisk / local disk
+        │       → emit imageReady(QImage) → GrainBudsController → MainWindow
         │
         ▼
 Both results ready → combine: worse quality + direction → final level (0-6)

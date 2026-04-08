@@ -66,7 +66,7 @@ class LicenseManager : public QObject {
 public:
     enum LicenseStatus { Valid, Expired, Forever, Invalid };
 
-    explicit LicenseManager(QObject *parent = nullptr);
+    explicit LicenseManager(QSettings *settings, QObject *parent = nullptr);
 
     // Read /etc/machine-id, return full ID
     QString machineId() const;
@@ -92,6 +92,7 @@ public:
 
 private:
     QString computeHash(const QString &input) const;
+    bool verifyCode(const QString &licenseCode, const QString &expireDateStr) const;
     QSettings *_settings;
 };
 ```
@@ -157,35 +158,35 @@ A `QWidget` window (with `.ui` form file `licensedialog.ui`) shown on top of `Ma
 - Combined, the application is not easy to close during normal operation.
 
 ### 6. License Label in MainWindow
-Add a `QLabel` at top-right of the window:
-- **Normal:** `"License: 350 days left (exp: 2027-03-04)"`
-- **Forever:** `"License: FOREVER"`
-- **Expiring soon (<30 days):** Red text
-- **30-90 days:** Yellow/orange text
-- **>90 days:** Green text
+Add a `QLabel` at the status bar (right side) of the window:
+- **Forever:** `"License: 永久授权"` (green text)
+- **Valid (temporary):** `"License: 临时授权"` — color varies by days remaining:
+  - < 30 days: Red text
+  - 30–90 days: Orange text
+  - > 90 days: Green text
+- **Expired:** `"License: 已过期"` (red text)
+- **Invalid:** `"License: 无效"` (red text)
+- **Time tampered:** `"License: 异常"` (red text, set by LicenseTimeGuard)
 
-### 7. Startup Flow (in `main.cpp` or `MainWindow` constructor)
+### 7. Startup Flow (in `main.cpp` and `MainWindow` constructor)
 ```
-1. Create LicenseTimeGuard, check time integrity
-2. Create LicenseManager
-3. Create MainWindow (pass timeGuard + licenseManager pointers)
-4. MainWindow constructor:
-   a. Sets up UI, but only initializes camera controllers if license is Valid/Forever
-   b. Calls showLicenseWindow() at end of constructor
-5. checkLicense() reads stored licenseCode + expireDate from INI:
-   a. If both present: O(1) verify via hash(mid + "SPXM" + expireDate) == code
-   b. If expireDate == "FOREVER" and verified → Forever
-   c. If today <= expireDate and verified → Valid
-   d. If today > expireDate → Expired
-   e. Otherwise → Invalid
-6. If license Invalid or Expired:
-   a. Creates LicenseDialog (non-closable QWidget) as child of MainWindow
-   b. Shows it on top via WindowStaysOnTopHint
-   c. User cannot dismiss it without entering a valid license
-   d. On activation: brute-force validates code to find expire date,
-      stores licenseCode + expireDate in INI, hides license window,
-      starts controllers, updates label
-7. MainWindow.closeEvent() ignores close — app cannot be closed via UI
+1. Create QSettings for grainbuds.ini
+2. Create LicenseManager (takes QSettings pointer)
+3. Create LicenseTimeGuard (takes LicenseManager pointer)
+4. Call timeGuard.checkTimeIntegrity()
+5. If failed → show generic "系统异常" / "系统环境异常，请联系供应商。" message box
+6. Create MainWindow (pass timeGuard + licenseManager pointers)
+7. MainWindow constructor:
+   a. Sets up UI (frameless window, status bar with settings/version/license labels)
+   b. Checks time tampering flag: if tampered → red license label "异常", skip controller init
+   c. Checks license: if Valid or Forever → initController(), start timeGuard
+   d. Connects LicenseTimeGuard::timeTamperingDetected → destroy controller, show red label
+   e. Connects LicenseTimeGuard::daysRemainingUpdated → refresh license label
+   f. Calls showLicenseWindow() at end of constructor
+8. showLicenseWindow():
+   a. If license Invalid or Expired → creates LicenseDialog (non-closable)
+   b. On activation: hides dialog, updates label, starts controller + timeGuard
+9. MainWindow.closeEvent() ignores close — app cannot be closed via window controls
 ```
 
 ### 8. Update `grainbuds.pro`
@@ -204,7 +205,7 @@ A background worker prevents users from circumventing time-limited licenses by r
 class LicenseTimeGuard : public QObject {
     Q_OBJECT
 public:
-    explicit LicenseTimeGuard(QObject *parent = nullptr);
+    explicit LicenseTimeGuard(LicenseManager *licenseManager = nullptr, QObject *parent = nullptr);
 
     bool checkTimeIntegrity();         // Startup check (sets _timeTampered)
     bool recordActivationTime();       // Call on license activation; returns false if <2min since last record
@@ -214,7 +215,8 @@ public:
     bool isTimeTampered() const;       // True if startup check failed
 
 signals:
-    void timeTamperingDetected();
+    void timeTamperingDetected();       // Emitted on runtime time tampering detection
+    void daysRemainingUpdated(int daysLeft);  // Emitted every 2 minutes with license days remaining
 };
 ```
 
@@ -225,50 +227,67 @@ Stored in the application directory. Filename is intentionally obscure to avoid 
 
 #### Behavior
 1. **On license activation:** `recordActivationTime()` verifies that the current system time is at least ~2 minutes (110 seconds) after the last recorded time. Returns `false` if the interval is too short (prevents rapid manipulation). Writes the current datetime on success.
-2. **Background timer:** Every 2 minutes, writes the current datetime to the file (overwriting).
+2. **Background timer:** Every 2 minutes, `writeCurrentTime()` writes the current datetime to the file (overwriting). It also performs a runtime tampering check (compares current time against last recorded time). If tampering is detected at runtime, it sets `_timeTampered`, stops the timer, and emits `timeTamperingDetected()`. Additionally emits `daysRemainingUpdated(int)` each cycle using `LicenseManager::daysRemaining()`.
 3. **On startup:** `checkTimeIntegrity()` reads the file and compares:
-   - If system time < last recorded time → **tampering detected** → sets `_timeTampered` flag.
+   - If system time is more than **5 minutes** earlier than the last recorded time → **tampering detected** → sets `_timeTampered` flag. A 5-minute tolerance (`TIME_DRIFT_TOLERANCE_SECS = 300`) is allowed to handle NTP corrections.
    - If file is corrupt or HMAC mismatch → treated as tampering.
    - If no file exists → first run, check passes.
 4. **On tampering detected:** Shows a generic "系统环境异常" (System environment abnormal) message box — no details are exposed to the customer. The app continues to show but with:
    - License label displayed in **red** text ("License: 异常")
    - Inspection flow (camera controllers) **not started**
    - Background timer **not started** (no further time writes)
+   - If tampering is detected at **runtime** (in `writeCurrentTime`), the controller is destroyed and a message is logged to both panel message areas.
 
 #### Integration Flow (in `main.cpp`)
 ```
-1. Create LicenseTimeGuard
-2. Call checkTimeIntegrity()
-3. If failed → show generic "系统环境异常" message box (no details)
-4. Create MainWindow (pass timeGuard pointer)
-5. If time OK → call timeGuard.start() → begins 2-minute writes
-6. If tampered → MainWindow skips initController(), shows red license label
-7. When LicenseManager::activate() succeeds → call timeGuard.recordActivationTime()
+1. Create QSettings("grainbuds.ini")
+2. Create LicenseManager(&appSettings)
+3. Create LicenseTimeGuard(&licenseManager)
+4. Call checkTimeIntegrity()
+5. If failed → show generic "系统异常" / "系统环境异常，请联系供应商。" message box
+6. Create MainWindow (pass &timeGuard, &licenseManager)
+7. MainWindow constructor checks isTimeTampered():
+   - If tampered → shows red license label, skips initController()
+   - If OK + license valid → initController(), timeGuard.start()
+   - If OK + license invalid → showLicenseWindow() creates non-closable dialog
+8. When LicenseManager::activate() succeeds → call timeGuard.recordActivationTime()
    (returns false if current time is not ≥110s after last record)
+9. On successful activation: hide dialog, initController(), timeGuard.start()
 ```
 
 ## Security Considerations
 - 8 hex chars = 32-bit hash space. Acceptable for offline product key (not cryptographic secret).
 - Machine-id binding prevents key sharing between machines.
-- Brute-force validation (721 iterations of SHA-256) is trivially fast.
+- Brute-force validation (~18,263 iterations of SHA-256 for 50 years of daily dates) is trivially fast.
 - The salt "SPXM" is embedded in the binary — acceptable for this use case.
-- **Time tampering detection:** `LicenseTimeGuard` records runtime timestamps with HMAC integrity checks in an obscurely-named file (`.sp_calib.dat`). Rolling back the system clock causes the app to enter degraded mode (red label, no inspection) on next startup. The `recordActivationTime()` method also requires at least ~2 minutes since the last recorded time to prevent rapid manipulation.
+- **Time tampering detection:** `LicenseTimeGuard` records runtime timestamps with HMAC integrity checks in an obscurely-named file (`.sp_calib.dat`). Rolling back the system clock by more than 5 minutes causes the app to enter degraded mode (red label, no inspection) on next startup. The `recordActivationTime()` method also requires at least ~2 minutes since the last recorded time to prevent rapid manipulation. Runtime tampering (clock rolled back while app is running) is also detected every 2 minutes, immediately stopping inspection.
 
 ## License Generation Tool
 A separate command-line tool or script for generating license codes:
 ```python
 #!/usr/bin/env python3
 import hashlib, sys
+from datetime import date, timedelta
 
 machine_id = sys.argv[1]  # first 8 chars of /etc/machine-id, uppercased
-days = sys.argv[2]         # number of days, or "FOREVER"
+expire = sys.argv[2]       # "FOREVER" or a date string "YYYYMMDD"
 
-if days == "FOREVER":
+if expire == "FOREVER":
     suffix = "FOREVERSPLIC"
 else:
-    suffix = days + "Days"
+    suffix = expire  # e.g. "20270401"
 
 input_str = machine_id.upper()[:8] + "SPXM" + suffix
 hash_hex = hashlib.sha256(input_str.encode()).hexdigest()[:8].upper()
 print(f"License code: {hash_hex}")
+print(f"Expire: {expire}")
+```
+
+Usage examples:
+```bash
+# Generate a 1-year license expiring 2027-04-01
+python3 gen_license.py AB12CD34 20270401
+
+# Generate a permanent license
+python3 gen_license.py AB12CD34 FOREVER
 ```

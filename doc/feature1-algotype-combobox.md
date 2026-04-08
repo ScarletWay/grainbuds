@@ -61,12 +61,16 @@ public:
     explicit SpmLoader(QObject *parent = nullptr);
 
     bool load(const QString &spmFilePath);
+    bool save();  // Re-packs current _types into the .spm zip file
+    void updateChainMachineSettings(int index, const QJsonObject &settings);
     QStringList typeNames() const;
+    int count() const;
     AlgoTypeEntry typeAt(int index) const;
     AlgoTypeEntry typeByName(const QString &name) const;
 
 private:
     QList<AlgoTypeEntry> _types;
+    QString _spmFilePath;  // remembered from load() for save()
 };
 ```
 
@@ -93,18 +97,33 @@ connect(_algoTypeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
 
 ### 4. Implement `onAlgoTypeChanged(int index)`
 1. Get `AlgoTypeEntry` from `SpmLoader`.
-2. Update `grainbuds.ini`:
+2. **Disable** the combobox (re-enabled when BlindGrab PLC signals ready).
+3. Update `grainbuds.ini`:
    - `GrainBudsSetting::setAlgoType(entry.name)`
-3. Apply `algoParams` to `algo.ini`:
+4. Apply `algoParams` to `algo.ini`:
    - Iterate `entry.algoParams` keys and write to `_algoIni`.
-4. Apply `chainMachineSettings`:
-   - Update relevant settings (slaveAddr, contDefCnt, etc.) via `GrainBudsSetting`.
-5. Reinitialize algos:
-   - Emit `algoInit()` to reinitialize both algo adapters.
+5. Apply `chainMachineSettings` to `grainbuds.ini`:
+   - Iterate `entry.chainMachineSettings` keys and write to `_appIni`.
 6. Reset controller status:
    - Call `GrainBudsController::resetStatus()` on both controllers (left/right panels).
    - This clears result queues (`_amlvlList`, `_aclvlList`), image queues (`_amImgList`, `_acImgList`), algo result list (`_algoResList`), brightness history (`_amBriList`), and resets all related counters (`_stickNo`, trigger counts, defect counts, etc.).
    - `resetStatus()` is a public slot extracted from the private `reset()` method, containing only the queue/counter cleanup — without NAS sync or `algoInit` emission.
+7. Reinitialize algos:
+   - Emit `algoInit()` to reinitialize both algo adapters.
+8. Send `chainMachineSettings` to BlindGrab PLC:
+   - Encode settings as register data (each value as 16-bit big-endian: `[slaveAddr][contDefCnt][camOffsetCnt]`).
+   - Call `GrainBudsController::sendBlindGrabParam(data)`.
+   - This also starts a 200ms poll for the BlindGrab PLC ready signal (`BLINDGRAB_READY_REG` bit 0).
+   - When the PLC signals ready, the combobox is re-enabled.
+
+### 4a. BlindGrab PLC Background Polling
+
+`GrainBudsController` polls the BlindGrab PLC every **10 seconds** via `pollBlindGrabParam()` → `READ_BLINDGRAB_PARAM`. The read data is forwarded to `MainWindow::handleBlindGrabParamRead()`, which:
+
+1. Decodes 3 registers: `[slaveAddr][contDefCnt][camOffsetCnt]`.
+2. Compares with the current combobox selection's `chainMachineSettings`.
+3. If values match a **different** known product type in the `.spm` → switches the combobox to that type (which triggers `onAlgoTypeChanged`, performing a full product switch).
+4. If values **don't match any** known type → updates the current entry's `chainMachineSettings` in the `SpmLoader` and saves the `.spm` file.
 
 ### 5. Update `grainbuds.pro`
 Add `spmloader.h` and `spmloader.cpp` to HEADERS and SOURCES.
@@ -114,7 +133,5 @@ Add `spmloader.h` and `spmloader.cpp` to HEADERS and SOURCES.
 - If multiple `.spm` files exist, use the first one found (or make configurable in `grainbuds.ini` with key `spmFile`).
 
 ## Open Questions
-1. **Exact JSON schema** — What are the precise algo parameter keys and chain machine setting keys?
-2. **Hot-swap vs restart** — Can algo type be changed at runtime, or does it require restart? (Current plan: hot-swap via `algoInit()` signal.)
-3. **Multiple .spm files** — Should the app support loading from multiple `.spm` files or just one?
-4. **Algo directory structure** — The current algo loading expects directories like `pat_dir + algoType + "/AM"`. Should the `.spm` also contain the algo model files, or just the configuration?
+1. **Exact JSON schema** — What are the precise algo parameter keys and chain machine setting keys? (Currently: `slaveAddr`, `contDefCnt`, `camOffsetCnt` for `chainMachineSettings`; `outfeat`, `training` for `algoParams`.)
+2. **Algo directory structure** — The current algo loading expects directories like `pat_dir + algoType + "/AM"`. Should the `.spm` also contain the algo model files, or just the configuration?

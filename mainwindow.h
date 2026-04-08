@@ -23,6 +23,9 @@
 class LicenseTimeGuard;
 class LicenseManager;
 class LicenseDialog;
+class SettingsDialog;
+
+#include "settingsdialog.h"
 
 #include "GxIAPI.h"
 #include "DxImageProc.h"
@@ -130,7 +133,7 @@ private:
     // Per-camera signal handlers
     void handleNewMessage(CameraSource src, GRAINBUDS_MSGCODE code, const QString & msg);
     void handleSticklvl(CameraSource src, int lvl);
-    void handleShowImage(CameraSource src, GX_FRAME_CALLBACK_PARAM & pFrame, ALGO_TYPE type);
+    void handleShowImage(CameraSource src, const QImage &image, ALGO_TYPE type);
 
     CameraPanel & panelFor(CameraSource src);
 
@@ -164,7 +167,12 @@ private:
 
     QLabel *_statusLicenseLabel = nullptr;
     QLabel *_statusVersionLabel = nullptr;
+    QPushButton *_statusSettingsBtn = nullptr;
     QTimer *_clockTimer = nullptr;
+
+    SettingsDialog *_settingsDialog = nullptr;
+    ImageSaveMode _imageSaveModeLeft = ImageSave_None;
+    ImageSaveMode _imageSaveModeRight = ImageSave_None;
 
     QStringList ver;
 

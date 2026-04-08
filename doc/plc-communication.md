@@ -22,9 +22,9 @@ All 3 PLC connections are configured in `grainbuds.ini`:
 
 | Parameter  | Key              | Default Value    |
 |------------|------------------|------------------|
-| PLC IP     | `chainLeftPlcIp`    | `20.0.1.15`  |
+| PLC IP     | `chainLeftPlcIp`    | `0.0.0.0`    |
 | PLC Port   | `chainLeftPlcPort`  | `502`            |
-| Slave Addr | `chainLeftAddr`  | `2`              |
+| Slave Addr | `slaveAddr`      | `-1`             |
 | Timeout    | (hardcoded)      | `100 ms`         |
 | Retries    | (hardcoded)      | `0`              |
 
@@ -32,9 +32,9 @@ All 3 PLC connections are configured in `grainbuds.ini`:
 
 | Parameter  | Key              | Default Value    |
 |------------|------------------|------------------|
-| PLC IP     | `chainRightPlcIp`   | `20.0.1.18`  |
+| PLC IP     | `chainRightPlcIp`   | `0.0.0.0`    |
 | PLC Port   | `chainRightPlcPort` | `502`            |
-| Slave Addr | `chainRightAddr` | `3`              |
+| Slave Addr | `slaveAddr`      | `-1`             |
 | Timeout    | (hardcoded)      | `100 ms`         |
 | Retries    | (hardcoded)      | `0`              |
 
@@ -42,9 +42,9 @@ All 3 PLC connections are configured in `grainbuds.ini`:
 
 | Parameter  | Key              | Default Value    |
 |------------|------------------|------------------|
-| PLC IP     | `blindGrabIp`    | `20.0.1.13`  |
+| PLC IP     | `blindGrabIp`    | `0.0.0.0`    |
 | PLC Port   | `blindGrabPort`  | `502`            |
-| Slave Addr | `blindGrabAddr`  | `1`              |
+| Slave Addr | `slaveAddr`      | `-1`             |
 | Timeout    | (hardcoded)      | `100 ms`         |
 | Retries    | (hardcoded)      | `0`              |
 
@@ -117,8 +117,8 @@ The lower 12 bits encode both **quality level** and **stick head direction**:
 |------|----------------|----------------|
 | 6    | Good           | Left           |
 | 5    | Good           | Right          |
-| 4    | Second Quality | Left           |
-| 3    | Second Quality | Right          |
+| 4    | Second         | Left           |
+| 3    | Second         | Right          |
 | 2    | Bad            | Left           |
 | 1    | Bad            | Right          |
 | 0    | No Stick       | N/A            |
@@ -126,6 +126,8 @@ The lower 12 bits encode both **quality level** and **stick head direction**:
 **Encoding rule:** `code = quality_rank * 2 - (headLeft ? 0 : 1)`
 
 Where `quality_rank`: 3 = good, 2 = second, 1 = bad, 0 = no stick.
+
+> **Note:** The algo output uses different terminology: algo level 0 = "Best" (maps to PLC rank 1/bad), algo level 3 = "Bad" (maps to PLC rank 3/good). See [algo-desc.md](algo-desc.md) for the full mapping.
 
 **Modbus data format:** 1 holding register (16 bits) written to address 68:
 - b[15]: `1` (new result flag)
@@ -140,7 +142,7 @@ Example: Good quality, head left (code 6) → `0x9006` (`1 001 0000 0000 0110`)
 
 ### Step 1: Camera Trigger & Image Dispatch
 
-Camera frames arrive at `GrainBudsController::handleNewImage()`. Frames alternate between AM (backlight) and AC (color) algorithms:
+Camera frames arrive at `ChainController::handleNewImage()`. Frames alternate between AM (backlight) and AC (color) algorithms:
 
 ```
 Frame N   → AM algo (algoAdapter on talgo_am thread)
@@ -171,16 +173,17 @@ The controller accumulates results in two queues:
 When both `_amlvlList` and `_aclvlList` are non-empty, the controller combines them:
 
 ```cpp
-// In GrainBudsController::getAlgoResult()
+// In ChainController::getAlgoResult()
 
 GrainBudsResult amRes = _amlvlList.takeFirst();
 GrainBudsResult acRes = _aclvlList.takeFirst();
 int lvl_am = amRes.level;
 int lvl_ac = acRes.level;
 
-// 1. Handle error conditions (negative level = light off, etc.)
-if (lvl_am < 0)  lvl_am = CAM_ERR_LVL;  // -1
-if (lvl_ac < 0 || (lvl_ac > 0 && (acRes.res.stat & 0x8)))
+// 1. Handle error conditions: level < -1 means algo error (e.g. -4 = light off)
+//    Level -1 (no stick) is valid, not an error.
+if (lvl_am < -1)  lvl_am = CAM_ERR_LVL;  // -99
+if (lvl_ac < -1 || (lvl_ac >= 0 && (acRes.res.stat & 0x8)))
     lvl_ac = CAM_ERR_LVL;
 
 // 2. If either camera errored, use default level from config
@@ -188,23 +191,35 @@ if (lvl_am == CAM_ERR_LVL || lvl_ac == CAM_ERR_LVL) {
     lvl = SP_GRAINBUDS_DEFAULT_ALGO_LVL;  // from grainbuds.ini (default: 0)
 }
 else {
-    // 3. Extract quality rank: 0→0, {1,2}→1(bad), {3,4}→2(second), {5,6}→3(good)
-    int q_am = (lvl_am <= 0) ? 0 : (lvl_am - 1) / 2 + 1;
-    int q_ac = (lvl_ac <= 0) ? 0 : (lvl_ac - 1) / 2 + 1;
+    // 3. Map algo level to quality rank:
+    //    -1 (no stick)→0, 0 (best)→1, {1,2} (good)→2, 3 (bad)→3
+    auto qualityRank = [](int algoLvl) -> int {
+        if (algoLvl == -1) return 0; // no stick
+        if (algoLvl == 0)  return 1; // best (maps to PLC "bad")
+        if (algoLvl <= 2)  return 2; // good (maps to PLC "second")
+        return 3;                    // bad (maps to PLC "good")
+    };
+    int q_am = qualityRank(lvl_am);
+    int q_ac = qualityRank(lvl_ac);
 
-    // 4. Determine head direction from a non-zero result
-    bool headLeft = true;
-    if (lvl_am > 0) headLeft = (lvl_am % 2 == 0);
-    else if (lvl_ac > 0) headLeft = (lvl_ac % 2 == 0);
+    // 4. Determine head direction from stat field bit 5 (0x20)
+    //    0x20 set = wrong direction (head left), clear = head right
+    bool headLeft = false;
+    if (q_am > 0) headLeft = (amRes.res.stat & 0x20);
+    else if (q_ac > 0) headLeft = (acRes.res.stat & 0x20);
 
-    // 5. Take worse quality (lower rank); if one is 0, use the other
-    int q;
-    if (q_am == 0) q = q_ac;
-    else if (q_ac == 0) q = q_am;
-    else q = std::min(q_am, q_ac);
+    if (q_am == 0 && q_ac == 0) {
+        lvl = 0; // no stick
+    } else {
+        // 5. Take worse quality (lower rank); if one is 0 (no stick), use the other
+        int q;
+        if (q_am == 0) q = q_ac;
+        else if (q_ac == 0) q = q_am;
+        else q = std::min(q_am, q_ac);
 
-    // 6. Encode back to protocol
-    lvl = q * 2 - (headLeft ? 0 : 1);
+        // 6. Encode back to protocol
+        lvl = q * 2 - (headLeft ? 0 : 1);
+    }
 }
 ```
 
@@ -213,13 +228,13 @@ else {
 The result is sent to the **chain PLC** (ChainLeft or ChainRight) corresponding to this controller:
 
 ```cpp
-// Still in GrainBudsController::getAlgoResult()
-net_parameter netp(NET_ACTIONS::RESULT, CALLER::PROC_CTL);
+// Still in ChainController::getAlgoResult()
+net_parameter netp(NET_ACTIONS::WRITE_RESULT, CALLER::PROC_CTL);
 netp.setValue(NET_PARAS::ALGO_RESULT, lvl);
 emit executeModbusDate(netp);        // signal → chain PLC's net_module::execute()
 ```
 
-Note: Each `GrainBudsController` (Left/Right) has its own `_netModbus` instance connected to the corresponding chain PLC. Algo results are **never** sent to the BlindGrab PLC.
+Note: Each `ChainController` (Left/Right) has its own `_netModbus` instance connected to the corresponding chain PLC. Algo results are **never** sent to the BlindGrab PLC.
 
 ### Step 5: net_module Routes to Worker Thread
 

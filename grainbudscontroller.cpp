@@ -23,7 +23,7 @@ GrainBudsController::GrainBudsController(QObject *parent)
     qRegisterMetaType<QList<unsigned int*>>("QList<unsigned int*>");
     qRegisterMetaType<GX_FRAME_CALLBACK_PARAM>("GX_FRAME_CALLBACK_PARAM &");
     qRegisterMetaType<net_parameter>("net_parameter");
-    qRegisterMetaType<net_result>("net_result ");
+    qRegisterMetaType<net_result>("net_result");
     qRegisterMetaType<GX_FRAME_CALLBACK_PARAM>("FRAME_MSG &");
 }
 
@@ -37,6 +37,7 @@ GrainBudsController::~GrainBudsController()
             delete _chainThreads[i];
         }
     }
+    delete _imageHandler;
     if (_blindGrabParamTimer) _blindGrabParamTimer->stop();
     if (_blindGrabReadyTimer) _blindGrabReadyTimer->stop();
     if (_blindGrabReconnectTimer) _blindGrabReconnectTimer->stop();
@@ -53,6 +54,13 @@ ChainController * GrainBudsController::chainController(CameraSource src) const
 
 void GrainBudsController::init()
 {
+    // Create shared image handler on a low-priority thread
+    _imageHandler = new ImageHandler();
+    _imageHandler->start();
+
+    // Forward display-ready QImage from ImageHandler to MainWindow
+    connect(_imageHandler, &ImageHandler::imageReady, this, &GrainBudsController::newFrame);
+
     // Create left and right chain controllers on their own threads
     initChain(CAM_LEFT);
     initChain(CAM_RIGHT);
@@ -85,9 +93,6 @@ void GrainBudsController::initChain(CameraSource src)
     connect(chain, &ChainController::algoResult, this, [this, src](const GrainBudsResult & r) {
         emit algoResult(src, r);
     });
-    connect(chain, &ChainController::showFrame, this, [this, src](GX_FRAME_CALLBACK_PARAM & pf, ALGO_TYPE type) {
-        emit newFrame(src, pf, type);
-    });
     connect(chain, &ChainController::newTrig, this, [this, src](unsigned int * am, unsigned int * ac) {
         emit newTrig(src, am, ac);
     });
@@ -101,6 +106,12 @@ void GrainBudsController::initChain(CameraSource src)
     // Forward algoInit broadcast down to chains
     connect(this, &GrainBudsController::algoInit, chain, &ChainController::algoInit);
 
+    // Wire chain new-image signal to the shared ImageHandler
+    connect(chain, &ChainController::newImage, _imageHandler, &ImageHandler::handleImage);
+
+    // Wire ImageHandler QImage output back to MainWindow via newFrame
+    // (connected once in init(), not per-chain, since ImageHandler is shared)
+
     thread->start();
 }
 
@@ -112,13 +123,19 @@ void GrainBudsController::resetStatus()
     }
 }
 
+void GrainBudsController::setImageSaveMode(CameraSource src, ImageSaveMode mode)
+{
+    if (_imageHandler)
+        _imageHandler->setImageSaveMode(src, mode);
+}
+
 // --- BlindGrab PLC management ---
 
 void GrainBudsController::initBlindGrabPlc()
 {
     _netBlindGrab = new net_module(NET_ADAPTER_TYPE::MODBUS, SP_GRAINBUDS_BLINDGRAB_IP, SP_GRAINBUDS_BLINDGRAB_PORT, QThread::Priority::TimeCriticalPriority);
     connect(_netBlindGrab, &net_module::result, this, &GrainBudsController::handleBlindGrabNetwork);
-    connect(this, &GrainBudsController::executeBlindGrabDate, _netBlindGrab, &net_module::execute);
+    connect(this, &GrainBudsController::executeBlindGrabData, _netBlindGrab, &net_module::execute);
     connect(_netBlindGrab, &net_module::connectState, this, &GrainBudsController::blindGrabPlcConnectState);
 
     // 10-second periodic poll for BlindGrab PLC settings
@@ -143,20 +160,20 @@ void GrainBudsController::initBlindGrabPlc()
 void GrainBudsController::pollBlindGrabParam()
 {
     net_parameter netp(NET_ACTIONS::READ_BLINDGRAB_PARAM, CALLER::PROC_CTL);
-    emit executeBlindGrabDate(netp);
+    emit executeBlindGrabData(netp);
 }
 
 void GrainBudsController::pollBlindGrabReady()
 {
     net_parameter netp(NET_ACTIONS::READ_BLINDGRAB_READY, CALLER::PROC_CTL);
-    emit executeBlindGrabDate(netp);
+    emit executeBlindGrabData(netp);
 }
 
 void GrainBudsController::sendBlindGrabParam(const QByteArray &data)
 {
     net_parameter netp(NET_ACTIONS::WRITE_BLINDGRAB_PARAM, CALLER::PROC_CTL);
     netp.setValue(NET_PARAS::BLINDGRAB_DATA, data);
-    emit executeBlindGrabDate(netp);
+    emit executeBlindGrabData(netp);
 
     // Start polling for PLC ready after writing params
     if (_blindGrabReadyTimer)
@@ -189,7 +206,7 @@ void GrainBudsController::handleBlindGrabNetwork(const net_result &r)
             setBlindGrabOnline(false);
             if (_blindGrabParamTimer) _blindGrabParamTimer->stop();
             if (_blindGrabReadyTimer) _blindGrabReadyTimer->stop();
-            _blindGrabReconnectTimer->start();
+            if (_blindGrabReconnectTimer) _blindGrabReconnectTimer->start();
         }
     } else {
         _blindGrabTimeoutCnt = 0;
@@ -204,10 +221,10 @@ void GrainBudsController::blindGrabPlcConnectState(bool connected)
         SP_LOG_WARN("BlindGrab PLC disconnected");
         if (_blindGrabParamTimer) _blindGrabParamTimer->stop();
         if (_blindGrabReadyTimer) _blindGrabReadyTimer->stop();
-        _blindGrabReconnectTimer->start();
+        if (_blindGrabReconnectTimer) _blindGrabReconnectTimer->start();
     } else {
         SP_LOG_INFO("BlindGrab PLC connected");
-        _blindGrabReconnectTimer->stop();
+        if (_blindGrabReconnectTimer) _blindGrabReconnectTimer->stop();
         _blindGrabTimeoutCnt = 0;
         if (_blindGrabParamTimer) _blindGrabParamTimer->start();
     }

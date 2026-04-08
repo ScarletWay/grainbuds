@@ -15,9 +15,7 @@
 #include <unistd.h>
 using namespace Speedpro::Venus::GrainBuds;
 
-ChainController* ChainController::_mypoint = nullptr;
-int ChainController::_frontTrigCnt = 0;
-int ChainController::_faInpFrmCnt = 0;
+
 
 #ifdef _TEST
 #define STARTIP 83
@@ -150,8 +148,6 @@ void ChainController::resetQueue()
 
 void ChainController::init()
 {
-    _mypoint = this;
-
     _isLastResult = false;
     _lastResult = 0;
     _lasQueryTrigCnt = -1;
@@ -566,15 +562,15 @@ void ChainController::handleNewImage(GX_FRAME_CALLBACK_PARAM& pframe)
         return;
     }
     //copy image
-    int picSize = pframe.nWidth * pframe.nHeight;
-    void * p = new char[ picSize];
+    int rawSize = pframe.nWidth * pframe.nHeight;
+    void * pRaw = new char[rawSize];
     if(pframe.status == GX_FRAME_STATUS_SUCCESS)
     {
-        memcpy(p,pframe.pImgBuf,picSize);
+        memcpy(pRaw, pframe.pImgBuf, rawSize);
     }
     else
     {
-        memset(p,255,picSize);//不是完整的帧，则把此帧填为白图
+        memset(pRaw, 255, rawSize);//不是完整的帧，则把此帧填为白图
         if(pframe.status == GX_FRAME_STATUS_INCOMPLETE)
         {
             _contInpFrameCnt++;
@@ -585,17 +581,25 @@ void ChainController::handleNewImage(GX_FRAME_CALLBACK_PARAM& pframe)
             }
         }
     }
+
+    // Convert Bayer to RGB once; all downstream consumers get the converted image
+    cv::Mat tmp(pframe.nHeight, pframe.nWidth, CV_8UC1, pRaw);
+    cv::Mat mat;
+    if (pframe.nPixelFormat == GX_PIXEL_FORMAT_BAYER_GB8)
+        cv::cvtColor(tmp, mat, cv::COLOR_BayerGB2RGB);
+    else if (pframe.nPixelFormat == GX_PIXEL_FORMAT_BAYER_RG8)
+        cv::cvtColor(tmp, mat, cv::COLOR_BayerRG2RGB);
+    else
+        tmp.copyTo(mat);
+    delete[] static_cast<char*>(pRaw);
+
+    int picSize = mat.total() * mat.elemSize();
+    void * p = new char[picSize];
+    memcpy(p, mat.data, picSize);
     pframe.pImgBuf = p;
+    pframe.nPixelFormat = 0; // mark as already converted RGB
 
-    // Emit for display with a separate buffer copy so that resetStatus()
-    // freeing the algo buffer doesn't cause use-after-free on the UI thread.
     ALGO_TYPE frameType = _isMeetFLD ? ALGO_TYPE::AC : ALGO_TYPE::AM;
-
-    GX_FRAME_CALLBACK_PARAM displayFrame = pframe;
-    void * displayBuf = new char[picSize];
-    memcpy(displayBuf, p, picSize);
-    displayFrame.pImgBuf = displayBuf;
-    emit showFrame(displayFrame, frameType);
 
     FRAME_MSG fm;
     fm.pImgBuf = pframe.pImgBuf;
@@ -610,7 +614,17 @@ void ChainController::handleNewImage(GX_FRAME_CALLBACK_PARAM& pframe)
     {
         fm.type = ALGO_TYPE::AC;
         _totalAcTrigCnt++;
-        saveImageToRamdisk(fm, ALGO_TYPE::AC);
+        {
+            SaveImageRequest req;
+            req.imageData = QByteArray(static_cast<const char*>(fm.pImgBuf), fm.nWidth * fm.nHeight * 3);
+            req.nWidth = fm.nWidth;
+            req.nHeight = fm.nHeight;
+            req.type = ALGO_TYPE::AC;
+            req.cameraSource = _cameraSource;
+            req.chainName = cameraLabel();
+            req.savePath = SP_GRAINBUDS_RAMDISK_PATH;
+            emit newImage(req);
+        }
         if(_acImgList.isEmpty())
             emit callac(fm);
         _acImgList.append(fm);
@@ -620,7 +634,17 @@ void ChainController::handleNewImage(GX_FRAME_CALLBACK_PARAM& pframe)
     {
         fm.type = ALGO_TYPE::AM;
         _totalAmTrigCnt++;
-        saveImageToRamdisk(fm, ALGO_TYPE::AM);
+        {
+            SaveImageRequest req;
+            req.imageData = QByteArray(static_cast<const char*>(fm.pImgBuf), fm.nWidth * fm.nHeight * 3);
+            req.nWidth = fm.nWidth;
+            req.nHeight = fm.nHeight;
+            req.type = ALGO_TYPE::AM;
+            req.cameraSource = _cameraSource;
+            req.chainName = cameraLabel();
+            req.savePath = SP_GRAINBUDS_RAMDISK_PATH;
+            emit newImage(req);
+        }
         if(_amImgList.isEmpty())
             emit callam(fm);
         _amImgList.append(fm);
@@ -1047,20 +1071,20 @@ void GX_STDC ChainController::OnDeviceOfflineCallbackFun(void* pUserParam)
 
 void GX_STDC ChainController::OnFrameCallbackFun(GX_FRAME_CALLBACK_PARAM* pFrame)
 {
-    _frontTrigCnt++;
-    SP_LOG_INFO("trig count is:" + QString::number(_frontTrigCnt));
     ChainController* self = static_cast<ChainController*>(pFrame->pUserParam);
     if(!self)
         return;
+    self->_frontTrigCnt++;
+    SP_LOG_INFO("trig count is:" + QString::number(self->_frontTrigCnt));
     if (pFrame->status == GX_FRAME_STATUS_SUCCESS)
     {
         emit self->newFrame(*pFrame);
     }
     else if (pFrame->status == GX_FRAME_STATUS_INCOMPLETE)
     {
-        _faInpFrmCnt++;
+        self->_faInpFrmCnt++;
         emit self->newFrame(*pFrame);
-        SP_LOG_INFO("incomplete frame" + QString::number(_faInpFrmCnt));
+        SP_LOG_INFO("incomplete frame" + QString::number(self->_faInpFrmCnt));
     }
     return;
 }
@@ -1634,21 +1658,4 @@ bool ChainController::setExpCamera(ALGO_TYPE t_, cv::Mat& mat)
     return finish;
 }
 
-void ChainController::saveImageToRamdisk(const FRAME_MSG &fm, ALGO_TYPE type)
-{
-    QString ramdiskPath = SP_GRAINBUDS_RAMDISK_PATH;
-    if (ramdiskPath.isEmpty())
-        return;
 
-    QDir dir(ramdiskPath);
-    if (!dir.exists())
-        dir.mkpath(".");
-
-    QString chainName = cameraLabel().toLower();
-    QString typeName = (type == ALGO_TYPE::AM) ? "am" : "ac";
-    QString fileName = QString("chain%1_%2.tif").arg(chainName, typeName);
-    QString filePath = dir.filePath(fileName);
-
-    cv::Mat img(fm.nHeight, fm.nWidth, CV_8UC1, const_cast<void*>(fm.pImgBuf));
-    cv::imwrite(filePath.toStdString(), img);
-}

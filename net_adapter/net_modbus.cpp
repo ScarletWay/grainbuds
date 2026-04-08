@@ -26,8 +26,11 @@ void net_Modbus::setConnectionInfo(const QString &ip, int port)
 
 net_Modbus::~net_Modbus()
 {
-    _modbusDevice->disconnect();
-    delete _modbusDevice;
+    if (_modbusDevice) {
+        _modbusDevice->disconnect();
+        delete _modbusDevice;
+    }
+    delete _connectedTimer;
 }
 
 void net_Modbus::init()

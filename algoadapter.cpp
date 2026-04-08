@@ -11,6 +11,19 @@ algoAdapter::algoAdapter(ALGO_TYPE type_, CameraSource camSource)
     _cameraSource = camSource;
 }
 
+algoAdapter::~algoAdapter()
+{
+    delete[] _am_u.data;
+    delete[] _ac_u.data;
+    delete _ac;
+    delete _am;
+    delete _acPram;
+    delete _amPram;
+    delete[] _pFrame;
+    delete[] _pFrame_ac;
+    delete[] _pFrame_am;
+}
+
 void algoAdapter::init()
 {
     _ac = new FLDA::flda;
@@ -247,27 +260,16 @@ bool ensureDirExists(const QString& path)
 
 void algoAdapter::callAlgo(FRAME_MSG & pframe)
 {
-    cv::Mat mat;// = new Mat;
+    cv::Mat mat;
     if(!SP_GRAINBUDS_ISFAKEPIC  || !SP_GRAINBUDS_ISAUTOTRIG)
     {
-        cv::Mat tmp(pframe.nHeight, pframe.nWidth, CV_8UC1, (void*)pframe.pImgBuf, pframe.nWidth);
-        if (pframe.nPixelFormat == GX_PIXEL_FORMAT_BAYER_GB8)
-        {
-            cv::cvtColor(tmp, mat, cv::COLOR_BayerGB2RGB);
-        }
-        else if (pframe.nPixelFormat == GX_PIXEL_FORMAT_BAYER_RG8)
-        {
-            cv::cvtColor(tmp, mat, cv::COLOR_BayerRG2RGB);
-        }
-        else
-        {
-            tmp.copyTo(mat);
-        }
+        // Image is already converted to RGB by ChainController
+        mat = cv::Mat(pframe.nHeight, pframe.nWidth, CV_8UC3, (void*)pframe.pImgBuf);
 
 #if 1
         QString fileName = "/run/user/1000/" + cameraSourceLabel(_cameraSource);
         if (!ensureDirExists(fileName)) {
-            qDebug() << "创建目录失败";
+            SP_LOG_WARN("创建目录失败");
         }
         switch (pframe.type) {
         case AM:

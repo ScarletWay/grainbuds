@@ -33,7 +33,7 @@ protected:
 private:
     bool _isMouseEnter = false;
     QPoint currPos;
-    QRgb curCol;
+    QRgb curCol = 0;
 };
 
 #endif // IMAGELABEL_H

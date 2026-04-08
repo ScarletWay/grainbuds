@@ -17,6 +17,7 @@
 #include <QTimer>
 #include <QThread>
 #include "chaincontroller.h"
+#include "imagehandler.h"
 #include "net_adapter/net_module.h"
 
 using namespace Speedpro::Venus::Adapter;
@@ -38,7 +39,7 @@ signals:
     void stickLevel(CameraSource src, int lvl);
     void syncClock(CameraSource src, int redun, int fpga);
     void algoResult(CameraSource src, const GrainBudsResult & r);
-    void newFrame(CameraSource src, GX_FRAME_CALLBACK_PARAM & pf, ALGO_TYPE type);
+    void newFrame(CameraSource src, const QImage &image, ALGO_TYPE type);
     void newTrig(CameraSource src, unsigned int * ptr_am, unsigned int * ptr_ac);
     void plcOnlineChanged(CameraSource src, bool connected);
     void cameraOnlineChanged(CameraSource src, bool connected);
@@ -49,7 +50,7 @@ signals:
     void blindGrabConnectedChanged(bool connected);
 
     // Internal signal for BlindGrab net_module
-    void executeBlindGrabDate(const net_parameter &);
+    void executeBlindGrabData(const net_parameter &);
 
 
     // Broadcast to both chains
@@ -59,6 +60,7 @@ public slots:
     void init();
     void resetStatus();
     void sendBlindGrabParam(const QByteArray &data);
+    void setImageSaveMode(CameraSource src, ImageSaveMode mode);
 
 private slots:
     void pollBlindGrabParam();
@@ -86,6 +88,9 @@ private:
 
     void setBlindGrabOnline(bool online);
     void tryReconnectBlindGrab();
+
+    // Async image handler (low-priority thread)
+    ImageHandler * _imageHandler = nullptr;
 };
 
 } } }
