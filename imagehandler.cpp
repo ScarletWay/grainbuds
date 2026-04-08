@@ -57,19 +57,35 @@ void ImageHandler::handleImage(const SaveImageRequest &req)
     QString typeName = (req.type == ALGO_TYPE::AM) ? "am" : "ac";
     QString fileName = QString("chain%1_%2.tif").arg(req.chainName.toLower(), typeName);
 
-    // 1. Always save to ramdisk
-    if (!req.savePath.isEmpty())
+    // 1. Always save to ramdisk and emit for display (skip for deferred defect saves)
+    if (!req.isDefectSave)
     {
-        QDir ramDir(req.savePath);
-        if (!ramDir.exists())
-            ramDir.mkpath(".");
-        QString ramFilePath = ramDir.filePath(fileName);
-        cv::imwrite(ramFilePath.toStdString(), img);
+        if (!req.savePath.isEmpty())
+        {
+            QDir ramDir(req.savePath);
+            if (!ramDir.exists())
+                ramDir.mkpath(".");
+            QString ramFilePath = ramDir.filePath(fileName);
+            cv::imwrite(ramFilePath.toStdString(), img);
+        }
+
+        QImage image((const uchar*)img.data, img.cols, img.rows, img.step, QImage::Format_RGB888);
+        image = image.rgbSwapped().copy(); // deep copy; cv::Mat goes out of scope
+        emit imageReady(req.cameraSource, image, req.type);
     }
 
     // 2. Optionally save to local disk based on user's save mode
     ImageSaveMode mode = _saveMode[req.cameraSource];
-    if (mode != ImageSave_None)
+    bool shouldSaveLocal = false;
+    if (req.isDefectSave) {
+        // Deferred defect save: only write if user chose DefectOnly or All
+        shouldSaveLocal = (mode == ImageSave_DefectOnly || mode == ImageSave_All);
+    } else {
+        // Normal flow: save if All; DefectOnly is handled by the deferred path
+        shouldSaveLocal = (mode == ImageSave_All);
+    }
+
+    if (shouldSaveLocal)
     {
         QString localBase = QCoreApplication::applicationDirPath() + "/images/"
                           + req.chainName.toLower() + "/"
@@ -79,13 +95,12 @@ void ImageHandler::handleImage(const SaveImageRequest &req)
             localDir.mkpath(".");
 
         QString ts = QDateTime::currentDateTime().toString("HHmmss_zzz");
-        QString localFileName = QString("chain%1_%2_%3.tif").arg(req.chainName.toLower(), typeName, ts);
+        QString localFileName;
+        if (req.isDefectSave)
+            localFileName = QString("chain%1_%2_defect_%3_%4.tif").arg(req.chainName.toLower(), typeName, QString::number(req.algoLevel), ts);
+        else
+            localFileName = QString("chain%1_%2_%3.tif").arg(req.chainName.toLower(), typeName, ts);
         QString localFilePath = localDir.filePath(localFileName);
         cv::imwrite(localFilePath.toStdString(), img);
     }
-
-    // 3. Convert to QImage and emit for display
-    QImage image((const uchar*)img.data, img.cols, img.rows, img.step, QImage::Format_RGB888);
-    image = image.rgbSwapped().copy(); // deep copy; cv::Mat goes out of scope
-    emit imageReady(req.cameraSource, image, req.type);
 }

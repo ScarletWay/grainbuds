@@ -300,6 +300,19 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
 
         {
             FRAME_MSG imgMsg = _amImgList.takeFirst();
+            // Save defect image when algo result is less than -1
+            if (r_.level < -1) {
+                SaveImageRequest req;
+                req.imageData = imgMsg.rgbImageData;
+                req.nWidth = imgMsg.nWidth;
+                req.nHeight = imgMsg.nHeight;
+                req.type = r_.type;
+                req.cameraSource = _cameraSource;
+                req.chainName = cameraLabel();
+                req.isDefectSave = true;
+                req.algoLevel = r_.level;
+                emit newImage(req);
+            }
             delete imgMsg.pImgBuf;
         }
         //如果图像队列不为空，计算下一帧图像
@@ -323,6 +336,19 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
         _aclvlList.append(r_);
         {
             FRAME_MSG imgMsg = _acImgList.takeFirst();
+            // Save defect image when algo result is less than -1
+            if (r_.level < -1) {
+                SaveImageRequest req;
+                req.imageData = imgMsg.rgbImageData;
+                req.nWidth = imgMsg.nWidth;
+                req.nHeight = imgMsg.nHeight;
+                req.type = r_.type;
+                req.cameraSource = _cameraSource;
+                req.chainName = cameraLabel();
+                req.isDefectSave = true;
+                req.algoLevel = r_.level;
+                emit newImage(req);
+            }
             delete imgMsg.pImgBuf;
         }
         //如果图像队列不为空，计算下一帧图像
@@ -607,6 +633,7 @@ void ChainController::handleNewImage(GX_FRAME_CALLBACK_PARAM& pframe)
     fm.nHeight = pframe.nHeight;
     fm.nPixelFormat = pframe.nPixelFormat;
     fm.time = QDateTime::currentDateTime();;
+    fm.rgbImageData = QByteArray(static_cast<const char*>(p), picSize);
 
     _aTrigCnt++;
     

@@ -31,6 +31,8 @@ struct SaveImageRequest
     CameraSource cameraSource;
     QString    chainName;
     QString    savePath;    // ramdisk directory
+    bool       isDefectSave = false;  // true = deferred defect-only save
+    int        algoLevel = 0;         // algo result level (for defect filename)
 };
 
 class ImageHandler : public QObject

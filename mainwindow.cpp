@@ -48,7 +48,7 @@ MainWindow::MainWindow(LicenseTimeGuard *timeGuard, LicenseManager *licenseManag
     setWindowFlags(Qt::FramelessWindowHint);
     showMaximized();
 
-    // Setup status bar: settings button (left), version label (center), license label (right)
+    // Setup status bar: settings button (left), license label (right), version label (far right)
     _statusSettingsBtn = new QPushButton(QStringLiteral("⚙ 设置"), this);
     _statusSettingsBtn->setFlat(true);
     _statusSettingsBtn->setCursor(Qt::PointingHandCursor);
@@ -74,10 +74,9 @@ MainWindow::MainWindow(LicenseTimeGuard *timeGuard, LicenseManager *licenseManag
 
     _statusVersionLabel = new QLabel(this);
     _statusLicenseLabel = new QLabel(this);
-    _statusLicenseLabel->setAlignment(Qt::AlignRight);
     ui->statusbar->addWidget(_statusSettingsBtn);
-    ui->statusbar->addWidget(_statusVersionLabel, 1);
     ui->statusbar->addPermanentWidget(_statusLicenseLabel);
+    ui->statusbar->addPermanentWidget(_statusVersionLabel);
 
     // Setup realtime clock
     _clockTimer = new QTimer(this);

@@ -22,6 +22,7 @@ typedef struct FRAME_MSG
     int32_t         slotId;                              ///< slot id
     const void     *pImgBuf;                             ///< The image data address (After the frame information is enabled, the pImgBuf contains image data and frame information data)
     QDateTime       time;                                ///< time of the pic recv
+    QByteArray      rgbImageData;                        ///< RGB copy for deferred defect-image save
 }FRAME_MSG;
 
 class algoAdapter : public QObject
