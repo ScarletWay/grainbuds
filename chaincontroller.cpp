@@ -300,8 +300,8 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
 
         {
             FRAME_MSG imgMsg = _amImgList.takeFirst();
-            // Save defect image when algo result is less than -1
-            if (r_.level < -1) {
+            // Save defect image when algo result is not in {0, -2, -4}
+            if (r_.level != 0 && r_.level != -2 && r_.level != -4) {
                 SaveImageRequest req;
                 req.imageData = imgMsg.rgbImageData;
                 req.nWidth = imgMsg.nWidth;
@@ -336,8 +336,8 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
         _aclvlList.append(r_);
         {
             FRAME_MSG imgMsg = _acImgList.takeFirst();
-            // Save defect image when algo result is less than -1
-            if (r_.level < -1) {
+            // Save defect image when algo result is not in {0, -2, -4}
+            if (r_.level != 0 && r_.level != -2 && r_.level != -4) {
                 SaveImageRequest req;
                 req.imageData = imgMsg.rgbImageData;
                 req.nWidth = imgMsg.nWidth;

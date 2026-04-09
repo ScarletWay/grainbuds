@@ -2,13 +2,16 @@
 
 ## Algo Output Levels (`res.level`)
 
-| Level | Meaning   |
-|-------|-----------|
-| -4    | Light off |
-| -1    | No stick  |
-| 0     | Best      |
-| 1, 2  | Good      |
-| 3     | Bad       |
+| Level | Meaning                                                    |
+|-------|------------------------------------------------------------|
+| 0     | Best                                                       |
+| 1     | Good                                                       |
+| 2     | Fair                                                       |
+| 3     | Bad                                                        |
+| -1    | Unknown reason                                             |
+| -2    | No stick (empty)                                           |
+| -3    | Residual (other sticks may affect the ROI area)            |
+| -4    | Light is off                                               |
 
 ## `res.stat` Bit Map
 

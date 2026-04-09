@@ -16,6 +16,7 @@
 #include <QObject>
 #include <QThread>
 #include <QImage>
+#include <atomic>
 #include "algoadapter.h"
 #include "grainbudsconstants.h"
 #include "settingsdialog.h"
@@ -35,6 +36,16 @@ struct SaveImageRequest
     int        algoLevel = 0;         // algo result level (for defect filename)
 };
 
+/// Performs blocking cv::imwrite on a dedicated thread so it never stalls display.
+class DiskWriter : public QObject
+{
+    Q_OBJECT
+public:
+    explicit DiskWriter(QObject *parent = nullptr) : QObject(parent) {}
+public slots:
+    void saveImage(const QByteArray &data, int width, int height, const QString &filePath);
+};
+
 class ImageHandler : public QObject
 {
     Q_OBJECT
@@ -52,6 +63,8 @@ public:
 signals:
     /// Emitted after processing, carrying the display-ready QImage.
     void imageReady(CameraSource src, const QImage &image, ALGO_TYPE type);
+    /// Internal: schedule a disk write on the disk-writer thread.
+    void diskWriteRequested(const QByteArray &data, int width, int height, const QString &filePath);
 
 public slots:
     /// Receives a new image request: save to ramdisk, optionally to local disk, emit QImage.
@@ -59,7 +72,9 @@ public slots:
 
 private:
     QThread _workerThread;
-    ImageSaveMode _saveMode[2] = { ImageSave_None, ImageSave_None };
+    QThread _diskWriteThread;
+    DiskWriter *_diskWriter = nullptr;
+    std::atomic<int> _saveMode[2];  // stores ImageSaveMode; atomic for cross-thread safety
 };
 
 } } }

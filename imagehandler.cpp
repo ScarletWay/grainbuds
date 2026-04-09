@@ -15,10 +15,29 @@
 
 using namespace Speedpro::Venus::GrainBuds;
 
+// --- DiskWriter (runs on its own thread) ---
+
+void DiskWriter::saveImage(const QByteArray &data, int width, int height, const QString &filePath)
+{
+    cv::Mat img(height, width, CV_8UC3, const_cast<char*>(data.data()));
+    if (!cv::imwrite(filePath.toStdString(), img))
+        SP_LOG_WARN("Failed to write image: " + filePath);
+}
+
+// --- ImageHandler ---
+
 ImageHandler::ImageHandler(QObject *parent) : QObject(parent)
 {
     qRegisterMetaType<SaveImageRequest>("SaveImageRequest");
     qRegisterMetaType<SaveImageRequest>("SaveImageRequest &");
+
+    _saveMode[0].store(ImageSave_None);
+    _saveMode[1].store(ImageSave_None);
+
+    _diskWriter = new DiskWriter();
+    _diskWriter->moveToThread(&_diskWriteThread);
+    connect(&_diskWriteThread, &QThread::finished, _diskWriter, &QObject::deleteLater);
+    connect(this, &ImageHandler::diskWriteRequested, _diskWriter, &DiskWriter::saveImage);
 }
 
 ImageHandler::~ImageHandler()
@@ -30,6 +49,7 @@ void ImageHandler::start()
 {
     this->moveToThread(&_workerThread);
     _workerThread.start(QThread::LowPriority);
+    _diskWriteThread.start(QThread::LowPriority);
 }
 
 void ImageHandler::stop()
@@ -39,11 +59,16 @@ void ImageHandler::stop()
         _workerThread.quit();
         _workerThread.wait();
     }
+    if (_diskWriteThread.isRunning())
+    {
+        _diskWriteThread.quit();
+        _diskWriteThread.wait();
+    }
 }
 
 void ImageHandler::setImageSaveMode(CameraSource src, ImageSaveMode mode)
 {
-    _saveMode[src] = mode;
+    _saveMode[src].store(static_cast<int>(mode));
 }
 
 void ImageHandler::handleImage(const SaveImageRequest &req)
@@ -60,6 +85,10 @@ void ImageHandler::handleImage(const SaveImageRequest &req)
     // 1. Always save to ramdisk and emit for display (skip for deferred defect saves)
     if (!req.isDefectSave)
     {
+        QImage image((const uchar*)img.data, img.cols, img.rows, img.step, QImage::Format_RGB888);
+        image = image.rgbSwapped().copy(); // deep copy; cv::Mat goes out of scope
+        emit imageReady(req.cameraSource, image, req.type);
+
         if (!req.savePath.isEmpty())
         {
             QDir ramDir(req.savePath);
@@ -68,14 +97,10 @@ void ImageHandler::handleImage(const SaveImageRequest &req)
             QString ramFilePath = ramDir.filePath(fileName);
             cv::imwrite(ramFilePath.toStdString(), img);
         }
-
-        QImage image((const uchar*)img.data, img.cols, img.rows, img.step, QImage::Format_RGB888);
-        image = image.rgbSwapped().copy(); // deep copy; cv::Mat goes out of scope
-        emit imageReady(req.cameraSource, image, req.type);
     }
 
-    // 2. Optionally save to local disk based on user's save mode
-    ImageSaveMode mode = _saveMode[req.cameraSource];
+    // 2. Optionally save to local disk (non-blocking — delegated to DiskWriter thread)
+    ImageSaveMode mode = static_cast<ImageSaveMode>(_saveMode[req.cameraSource].load());
     bool shouldSaveLocal = false;
     if (req.isDefectSave) {
         // Deferred defect save: only write if user chose DefectOnly or All
@@ -101,6 +126,8 @@ void ImageHandler::handleImage(const SaveImageRequest &req)
         else
             localFileName = QString("chain%1_%2_%3.tif").arg(req.chainName.toLower(), typeName, ts);
         QString localFilePath = localDir.filePath(localFileName);
-        cv::imwrite(localFilePath.toStdString(), img);
+
+        // Delegate blocking cv::imwrite to the disk-writer thread
+        emit diskWriteRequested(req.imageData, req.nWidth, req.nHeight, localFilePath);
     }
 }

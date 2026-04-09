@@ -165,6 +165,20 @@ When both the AM result and AC result are available for a stick (both `_amlvlLis
 - MainWindow creates a single `GrainBudsController` (the "general") and connects to its `CameraSource`-tagged signals. It does **not** create controllers or threads directly.
 - Camera frames are displayed on the corresponding image label via `handleShowImage()`, which receives pre-converted RGB `QImage` from `ImageHandler` through `GrainBudsController::newFrame`. The `ALGO_TYPE` determines which label is used: AM → `imglbl_am`, AC → `imglbl_ac`.
 
+#### SettingsDialog
+- **settingsdialog.cpp / .h / .ui** — Modal dialog opened from MainWindow for runtime configuration.
+- **Image Save Mode**: Independent radio-button groups for Left and Right cameras, each with three options:
+
+  | Mode | Enum | Behaviour |
+  |------|------|-----------|
+  | No Save | `ImageSave_None` | No images saved to local disk |
+  | Defect Only | `ImageSave_DefectOnly` | Save only defect images (algo level not in {0, -2, -4}) |
+  | Save All | `ImageSave_All` | Save every captured image |
+
+  Mode changes emit `imageSaveModeLeftChanged` / `imageSaveModeRightChanged` signals, consumed by `ImageHandler` via `GrainBudsController`. The setting is runtime-only and defaults to `ImageSave_None` on startup.
+
+- **License Info**: Displays current license status, expiry date, and remaining days (read from `LicenseManager`). Status is color-coded: green (valid / >90 days), orange (<90 days), red (expired / invalid).
+
 ### 4.2 General Controller (GrainBudsController)
 - **grainbudscontroller.cpp / .h** — "General" coordinator that lives on the **main thread**.
 - Creates and owns **two `ChainController` instances** (Left / Right), each on its own `QThread`.
