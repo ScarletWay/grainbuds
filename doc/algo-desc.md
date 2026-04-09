@@ -61,6 +61,6 @@ The combined result sent to PLC encodes both quality and head direction. Higher 
 
 ## Mapping: Algo Level → PLC Value
 
-1. Map algo level to quality rank: `-1`→0 (no stick), `0`→1 (bad), `{1,2}`→2 (second), `3`→3 (good)
+1. Map algo level to quality rank: `-2`→0 (no stick), `0`→1 (bad), `{1,2}`→2 (second), `3`→3 (good). Levels `-1`, `-3`, `-4` are errors and fall back to the default level.
 2. Read head direction from `res.stat & 0x20`: clear = right, set = left
 3. Encode: `plc_value = rank * 2 - (headLeft ? 0 : 1)`
