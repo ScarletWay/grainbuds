@@ -30,9 +30,10 @@ ImageHandler::ImageHandler(QObject *parent) : QObject(parent)
 {
     qRegisterMetaType<SaveImageRequest>("SaveImageRequest");
     qRegisterMetaType<SaveImageRequest>("SaveImageRequest &");
+    qRegisterMetaType<CameraSource>("CameraSource");
 
-    _saveMode[0].store(ImageSave_None);
-    _saveMode[1].store(ImageSave_None);
+    _saveLevelMask[0].store(0);
+    _saveLevelMask[1].store(0);
 
     _diskWriter = new DiskWriter();
     _diskWriter->moveToThread(&_diskWriteThread);
@@ -66,9 +67,9 @@ void ImageHandler::stop()
     }
 }
 
-void ImageHandler::setImageSaveMode(CameraSource src, ImageSaveMode mode)
+void ImageHandler::setImageSaveLevelMask(CameraSource src, int levelMask)
 {
-    _saveMode[src].store(static_cast<int>(mode));
+    _saveLevelMask[src].store(levelMask);
 }
 
 void ImageHandler::handleImage(const SaveImageRequest &req)
@@ -100,21 +101,22 @@ void ImageHandler::handleImage(const SaveImageRequest &req)
     }
 
     // 2. Optionally save to local disk (non-blocking — delegated to DiskWriter thread)
-    ImageSaveMode mode = static_cast<ImageSaveMode>(_saveMode[req.cameraSource].load());
+    int mask = _saveLevelMask[req.cameraSource].load();
     bool shouldSaveLocal = false;
     if (req.isDefectSave) {
-        // Deferred defect save: only write if user chose DefectOnly or All
-        shouldSaveLocal = (mode == ImageSave_DefectOnly || mode == ImageSave_All);
+        // Deferred save after algo: check if this level's checkbox is enabled
+        shouldSaveLocal = (mask & levelToBit(req.algoLevel)) != 0;
     } else {
-        // Normal flow: save if All; DefectOnly is handled by the deferred path
-        shouldSaveLocal = (mode == ImageSave_All);
+        // Normal flow (before algo): save only when ALL levels are enabled
+        shouldSaveLocal = (mask == LevelMask_All);
     }
 
     if (shouldSaveLocal)
     {
         QString localBase = QCoreApplication::applicationDirPath() + "/images/"
                           + req.chainName.toLower() + "/"
-                          + QDate::currentDate().toString("yyyy-MM-dd");
+                          + QDate::currentDate().toString("yyyy-MM-dd") + "/"
+                          + typeName;
         QDir localDir(localBase);
         if (!localDir.exists())
             localDir.mkpath(".");

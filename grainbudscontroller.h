@@ -48,6 +48,8 @@ signals:
     void blindGrabParamRead(const QByteArray &);
     void blindGrabReady();
     void blindGrabConnectedChanged(bool connected);
+    void blindGrabProductTypeRead(const QByteArray &);
+    void blindGrabStatusChanged(int state);
 
     // Internal signal for BlindGrab net_module
     void executeBlindGrabData(const net_parameter &);
@@ -60,11 +62,13 @@ public slots:
     void init();
     void resetStatus();
     void sendBlindGrabParam(const QByteArray &data);
-    void setImageSaveMode(CameraSource src, ImageSaveMode mode);
+    void sendBlindGrabProductType(const QByteArray &data);
+    void setImageSaveLevelMask(CameraSource src, int levelMask);
 
 private slots:
-    void pollBlindGrabParam();
     void pollBlindGrabReady();
+    void pollBlindGrabStatus();
+    void readBlindGrabProductType();
     void handleBlindGrabNetwork(const net_result &);
     void blindGrabPlcConnectState(bool);
 
@@ -79,12 +83,13 @@ private:
 
     // BlindGrab PLC
     net_module * _netBlindGrab = nullptr;
-    QTimer * _blindGrabParamTimer = nullptr;
     QTimer * _blindGrabReadyTimer = nullptr;
+    QTimer * _blindGrabStatusTimer = nullptr;
     QTimer * _blindGrabReconnectTimer = nullptr;
     int _blindGrabTimeoutCnt = 0;
     static constexpr int _blindGrabMaxTimeoutCnt = 2;
     bool _blindGrabOnline = false;
+    int _blindGrabState = -1;  // last known BlindGrabRunState (-1 = unknown)
 
     void setBlindGrabOnline(bool online);
     void tryReconnectBlindGrab();

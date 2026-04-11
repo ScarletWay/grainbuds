@@ -7,13 +7,13 @@
     <x>0</x>
     <y>0</y>
     <width>460</width>
-    <height>380</height>
+    <height>440</height>
    </rect>
   </property>
   <property name="minimumSize">
    <size>
     <width>460</width>
-    <height>380</height>
+    <height>440</height>
    </size>
   </property>
   <property name="windowTitle">

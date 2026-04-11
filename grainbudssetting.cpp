@@ -68,11 +68,6 @@ void GrainBudsSetting::setOutImg(bool v_)
 
 
 
-uint16_t GrainBudsSetting::slaveAddr()
-{
-    return _settings->value("slaveAddr",-1).toInt();
-}
-
 QString GrainBudsSetting::blindGrabIp()
 {
     return _settings->value("blindGrabIp","0.0.0.0").toString();

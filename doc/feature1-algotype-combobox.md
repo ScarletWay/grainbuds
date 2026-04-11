@@ -118,7 +118,7 @@ connect(_algoTypeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
 
 ### 4a. BlindGrab PLC Background Polling
 
-`GrainBudsController` polls the BlindGrab PLC every **10 seconds** via `pollBlindGrabParam()` → `READ_BLINDGRAB_PARAM`. The read data is forwarded to `MainWindow::handleBlindGrabParamRead()`, which:
+`GrainBudsController` polls the BlindGrab PLC every **1 second** via the combined `pollBlindGrabStatus()` timer, which sends both `READ_BLINDGRAB_STATUS` and `READ_BLINDGRAB_PARAM`. The param read data is forwarded to `MainWindow::handleBlindGrabParamRead()`, which:
 
 1. Decodes 3 registers: `[slaveAddr][contDefCnt][camOffsetCnt]`.
 2. Compares with the current combobox selection's `chainMachineSettings`.

@@ -20,6 +20,7 @@ GrainBudsController::GrainBudsController(QObject *parent)
     qRegisterMetaType<GRAINBUDS_MSGCODE>("GRAINBUDS_MSGCODE");
     qRegisterMetaType<GRAINBUDS_ERRTYPE>("GRAINBUDS_ERRTYPE");
     qRegisterMetaType<ALGO_TYPE>("ALGO_TYPE");
+    qRegisterMetaType<CameraSource>("CameraSource");
     qRegisterMetaType<QList<unsigned int*>>("QList<unsigned int*>");
     qRegisterMetaType<GX_FRAME_CALLBACK_PARAM>("GX_FRAME_CALLBACK_PARAM &");
     qRegisterMetaType<net_parameter>("net_parameter");
@@ -38,11 +39,9 @@ GrainBudsController::~GrainBudsController()
         }
     }
     delete _imageHandler;
-    if (_blindGrabParamTimer) _blindGrabParamTimer->stop();
     if (_blindGrabReadyTimer) _blindGrabReadyTimer->stop();
     if (_blindGrabReconnectTimer) _blindGrabReconnectTimer->stop();
     delete _netBlindGrab;
-    delete _blindGrabParamTimer;
     delete _blindGrabReadyTimer;
     delete _blindGrabReconnectTimer;
 }
@@ -123,10 +122,10 @@ void GrainBudsController::resetStatus()
     }
 }
 
-void GrainBudsController::setImageSaveMode(CameraSource src, ImageSaveMode mode)
+void GrainBudsController::setImageSaveLevelMask(CameraSource src, int levelMask)
 {
     if (_imageHandler)
-        _imageHandler->setImageSaveMode(src, mode);
+        _imageHandler->setImageSaveLevelMask(src, levelMask);
 }
 
 // --- BlindGrab PLC management ---
@@ -134,20 +133,20 @@ void GrainBudsController::setImageSaveMode(CameraSource src, ImageSaveMode mode)
 void GrainBudsController::initBlindGrabPlc()
 {
     _netBlindGrab = new net_module(NET_ADAPTER_TYPE::MODBUS, SP_GRAINBUDS_BLINDGRAB_IP, SP_GRAINBUDS_BLINDGRAB_PORT, QThread::Priority::TimeCriticalPriority);
+    _netBlindGrab->setSlaveAddress(SP_GRAINBUDS_BLINDGRAB_SLAVE_ADDR);
     connect(_netBlindGrab, &net_module::result, this, &GrainBudsController::handleBlindGrabNetwork);
     connect(this, &GrainBudsController::executeBlindGrabData, _netBlindGrab, &net_module::execute);
     connect(_netBlindGrab, &net_module::connectState, this, &GrainBudsController::blindGrabPlcConnectState);
-
-    // 10-second periodic poll for BlindGrab PLC settings
-    _blindGrabParamTimer = new QTimer;
-    _blindGrabParamTimer->setInterval(10000);
-    connect(_blindGrabParamTimer, &QTimer::timeout, this, &GrainBudsController::pollBlindGrabParam);
-    _blindGrabParamTimer->start();
 
     // 200ms poll for BlindGrab PLC ready signal after param write
     _blindGrabReadyTimer = new QTimer;
     _blindGrabReadyTimer->setInterval(200);
     connect(_blindGrabReadyTimer, &QTimer::timeout, this, &GrainBudsController::pollBlindGrabReady);
+
+    // 1s poll for BlindGrab status + register dump 0x4000–0x40FF (started on connect)
+    _blindGrabStatusTimer = new QTimer;
+    _blindGrabStatusTimer->setInterval(1000);
+    connect(_blindGrabStatusTimer, &QTimer::timeout, this, &GrainBudsController::pollBlindGrabStatus);
 
     // Reconnect timer for BlindGrab PLC
     _blindGrabReconnectTimer = new QTimer;
@@ -157,15 +156,15 @@ void GrainBudsController::initBlindGrabPlc()
 
 
 
-void GrainBudsController::pollBlindGrabParam()
-{
-    net_parameter netp(NET_ACTIONS::READ_BLINDGRAB_PARAM, CALLER::PROC_CTL);
-    emit executeBlindGrabData(netp);
-}
-
 void GrainBudsController::pollBlindGrabReady()
 {
     net_parameter netp(NET_ACTIONS::READ_BLINDGRAB_READY, CALLER::PROC_CTL);
+    emit executeBlindGrabData(netp);
+}
+
+void GrainBudsController::pollBlindGrabStatus()
+{
+    net_parameter netp(NET_ACTIONS::READ_BLINDGRAB_STATUS, CALLER::PROC_CTL);
     emit executeBlindGrabData(netp);
 }
 
@@ -180,6 +179,19 @@ void GrainBudsController::sendBlindGrabParam(const QByteArray &data)
         _blindGrabReadyTimer->start();
 }
 
+void GrainBudsController::sendBlindGrabProductType(const QByteArray &data)
+{
+    net_parameter netp(NET_ACTIONS::WRITE_BLINDGRAB_PRODUCT_TYPE, CALLER::PROC_CTL);
+    netp.setValue(NET_PARAS::BLINDGRAB_DATA, data);
+    emit executeBlindGrabData(netp);
+}
+
+void GrainBudsController::readBlindGrabProductType()
+{
+    net_parameter netp(NET_ACTIONS::READ_BLINDGRAB_PRODUCT_TYPE, CALLER::PROC_CTL);
+    emit executeBlindGrabData(netp);
+}
+
 void GrainBudsController::handleBlindGrabNetwork(const net_result &r)
 {
     if (r.hasContent(NET_RESULTS::NET_RES_READ_FEED_MSG)) {
@@ -187,6 +199,24 @@ void GrainBudsController::handleBlindGrabNetwork(const net_result &r)
         r.getValue(NET_RESULTS::NET_RES_READ_FEED_MSG, arr);
         if (arr.size() >= 8)
             emit blindGrabParamRead(arr);
+    }
+    if (r.hasContent(NET_RESULTS::NET_RES_BLINDGRAB_PRODUCT_TYPE)) {
+        QByteArray arr;
+        r.getValue(NET_RESULTS::NET_RES_BLINDGRAB_PRODUCT_TYPE, arr);
+        emit blindGrabProductTypeRead(arr);
+    }
+    if (r.hasContent(NET_RESULTS::NET_RES_BLINDGRAB_STATUS)) {
+        uint16_t val = 0;
+        r.getValue(NET_RESULTS::NET_RES_BLINDGRAB_STATUS, val);
+        int state = val & 0x0F; // bits [3:0]
+        _blindGrabState = state;
+        emit blindGrabStatusChanged(state);
+
+        // Only read parameters when PLC is in standby
+        if (state == BlindGrabRunState::STATE_STDBY) {
+            net_parameter netp(NET_ACTIONS::READ_BLINDGRAB_PARAM, CALLER::PROC_CTL);
+            emit executeBlindGrabData(netp);
+        }
     }
     if (r.hasContent(NET_RESULTS::NET_RES_CMD)) {
         uint16_t val = 0;
@@ -204,7 +234,7 @@ void GrainBudsController::handleBlindGrabNetwork(const net_result &r)
         if (_blindGrabTimeoutCnt >= _blindGrabMaxTimeoutCnt) {
             _blindGrabTimeoutCnt = 0;
             setBlindGrabOnline(false);
-            if (_blindGrabParamTimer) _blindGrabParamTimer->stop();
+            if (_blindGrabStatusTimer) _blindGrabStatusTimer->stop();
             if (_blindGrabReadyTimer) _blindGrabReadyTimer->stop();
             if (_blindGrabReconnectTimer) _blindGrabReconnectTimer->start();
         }
@@ -219,14 +249,16 @@ void GrainBudsController::blindGrabPlcConnectState(bool connected)
     setBlindGrabOnline(connected);
     if (!connected) {
         SP_LOG_WARN("BlindGrab PLC disconnected");
-        if (_blindGrabParamTimer) _blindGrabParamTimer->stop();
         if (_blindGrabReadyTimer) _blindGrabReadyTimer->stop();
+        if (_blindGrabStatusTimer) _blindGrabStatusTimer->stop();
         if (_blindGrabReconnectTimer) _blindGrabReconnectTimer->start();
     } else {
         SP_LOG_INFO("BlindGrab PLC connected");
         if (_blindGrabReconnectTimer) _blindGrabReconnectTimer->stop();
         _blindGrabTimeoutCnt = 0;
-        if (_blindGrabParamTimer) _blindGrabParamTimer->start();
+        if (_blindGrabStatusTimer) _blindGrabStatusTimer->start();
+        // Read product type from PLC to check if it matches current selection
+        readBlindGrabProductType();
     }
 }
 
@@ -240,7 +272,7 @@ void GrainBudsController::setBlindGrabOnline(bool online)
 
 void GrainBudsController::tryReconnectBlindGrab()
 {
-    // Keep polling params to detect when PLC comes back
-    if (_blindGrabParamTimer && !_blindGrabParamTimer->isActive())
-        _blindGrabParamTimer->start();
+    // Keep polling status to detect when PLC comes back
+    if (_blindGrabStatusTimer && !_blindGrabStatusTimer->isActive())
+        _blindGrabStatusTimer->start();
 }

@@ -103,6 +103,8 @@ FORMS    += mainwindow.ui \
     licensedialog.ui \
     settingsdialog.ui
 
+RESOURCES += resources.qrc
+
 include($$PWD/algo/algo.pri)
 
 include($$PWD/venus_common/venus_common.pri)

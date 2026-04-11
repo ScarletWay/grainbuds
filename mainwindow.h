@@ -105,6 +105,7 @@ private slots:
     void updateOutput();
     void onAlgoTypeChanged(int index);
     void handleBlindGrabParamRead(const QByteArray &plcData);
+    void handleBlindGrabProductTypeRead(const QByteArray &plcData);
 
 protected:
     void closeEvent(QCloseEvent *event) override;
@@ -121,7 +122,8 @@ private:
     void initUI();
     void initController();
     void initAlgoTypeCombobox();
-    void sendChainMachineSettings(const QJsonObject &settings);
+    void sendBlindGrabProductType(const QString &name);
+    void writeBlindGrabParamsToPlc(const SpmLoader::AlgoTypeEntry &entry);
     void terminate();
     void updateLicenseLabel();
     void showLicenseWindow();
@@ -171,8 +173,8 @@ private:
     QTimer *_clockTimer = nullptr;
 
     SettingsDialog *_settingsDialog = nullptr;
-    ImageSaveMode _imageSaveModeLeft = ImageSave_None;
-    ImageSaveMode _imageSaveModeRight = ImageSave_None;
+    int _imageSaveLevelMaskLeft = 0;
+    int _imageSaveLevelMaskRight = 0;
 
     QStringList ver;
 
@@ -181,6 +183,8 @@ private:
     // AlgoType combobox & BlindGrab PLC
     SpmLoader *_spmLoader = nullptr;
     bool _blindGrabConnected = false;
+    bool _pendingBlindGrabSync = false;
+    QString _plcProductType;  // last known product type from PLC
 };
 
 #endif // MAINWINDOW_H

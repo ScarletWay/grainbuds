@@ -9,6 +9,18 @@
 #include "settingsdialog.h"
 #include "ui_settingsdialog.h"
 #include "licensemanager.h"
+#include <QHBoxLayout>
+
+static const QString levelLabels[] = {
+    QStringLiteral("-4 光灭"),
+    QStringLiteral("-3 残留"),
+    QStringLiteral("-2 空"),
+    QStringLiteral("-1 未知"),
+    QStringLiteral("0 最优"),
+    QStringLiteral("1 良"),
+    QStringLiteral("2 中"),
+    QStringLiteral("3 差")
+};
 
 SettingsDialog::SettingsDialog(LicenseManager *licenseManager, QWidget *parent)
     : QDialog(parent)
@@ -29,26 +41,50 @@ SettingsDialog::SettingsDialog(LicenseManager *licenseManager, QWidget *parent)
     _groupRight->addButton(ui->radioSaveDefectRight);
     _groupRight->addButton(ui->radioSaveAllRight);
 
-    // Left camera radio button connections
+    // Create level checkboxes for each camera
+    createLevelCheckboxes(_levelsLeft,  ui->imageSaveLeftLayout,
+                          &SettingsDialog::imageSaveLevelsLeftChanged);
+    createLevelCheckboxes(_levelsRight, ui->imageSaveRightLayout,
+                          &SettingsDialog::imageSaveLevelsRightChanged);
+
+    // Radio-button presets — left camera
     connect(ui->radioNoSaveLeft, &QRadioButton::toggled, this, [this](bool checked) {
-        if (checked) emit imageSaveModeLeftChanged(ImageSave_None);
+        if (checked) {
+            applyPreset(_levelsLeft, LevelMask_None);
+            emit imageSaveLevelsLeftChanged(LevelMask_None);
+        }
     });
     connect(ui->radioSaveDefectLeft, &QRadioButton::toggled, this, [this](bool checked) {
-        if (checked) emit imageSaveModeLeftChanged(ImageSave_DefectOnly);
+        if (checked) {
+            applyPreset(_levelsLeft, LevelMask_Defect);
+            emit imageSaveLevelsLeftChanged(LevelMask_Defect);
+        }
     });
     connect(ui->radioSaveAllLeft, &QRadioButton::toggled, this, [this](bool checked) {
-        if (checked) emit imageSaveModeLeftChanged(ImageSave_All);
+        if (checked) {
+            applyPreset(_levelsLeft, LevelMask_All);
+            emit imageSaveLevelsLeftChanged(LevelMask_All);
+        }
     });
 
-    // Right camera radio button connections
+    // Radio-button presets — right camera
     connect(ui->radioNoSaveRight, &QRadioButton::toggled, this, [this](bool checked) {
-        if (checked) emit imageSaveModeRightChanged(ImageSave_None);
+        if (checked) {
+            applyPreset(_levelsRight, LevelMask_None);
+            emit imageSaveLevelsRightChanged(LevelMask_None);
+        }
     });
     connect(ui->radioSaveDefectRight, &QRadioButton::toggled, this, [this](bool checked) {
-        if (checked) emit imageSaveModeRightChanged(ImageSave_DefectOnly);
+        if (checked) {
+            applyPreset(_levelsRight, LevelMask_Defect);
+            emit imageSaveLevelsRightChanged(LevelMask_Defect);
+        }
     });
     connect(ui->radioSaveAllRight, &QRadioButton::toggled, this, [this](bool checked) {
-        if (checked) emit imageSaveModeRightChanged(ImageSave_All);
+        if (checked) {
+            applyPreset(_levelsRight, LevelMask_All);
+            emit imageSaveLevelsRightChanged(LevelMask_All);
+        }
     });
 
     // Default: don't save for both cameras
@@ -63,22 +99,62 @@ SettingsDialog::~SettingsDialog()
     delete ui;
 }
 
-ImageSaveMode SettingsDialog::imageSaveModeLeft() const
+int SettingsDialog::imageSaveLevelMaskLeft() const
 {
-    if (ui->radioSaveAllLeft->isChecked())
-        return ImageSave_All;
-    if (ui->radioSaveDefectLeft->isChecked())
-        return ImageSave_DefectOnly;
-    return ImageSave_None;
+    return currentMask(_levelsLeft);
 }
 
-ImageSaveMode SettingsDialog::imageSaveModeRight() const
+int SettingsDialog::imageSaveLevelMaskRight() const
 {
-    if (ui->radioSaveAllRight->isChecked())
-        return ImageSave_All;
-    if (ui->radioSaveDefectRight->isChecked())
-        return ImageSave_DefectOnly;
-    return ImageSave_None;
+    return currentMask(_levelsRight);
+}
+
+void SettingsDialog::createLevelCheckboxes(QCheckBox *boxes[], QLayout *insertAfter,
+                                           void (SettingsDialog::*sig)(int))
+{
+    QHBoxLayout *row = new QHBoxLayout();
+    row->addSpacing(20);  // indent to align under radio buttons
+
+    for (int i = 0; i < LEVEL_COUNT; ++i) {
+        boxes[i] = new QCheckBox(levelLabels[i], this);
+        boxes[i]->setFont(QFont(QString(), 10));
+        row->addWidget(boxes[i]);
+
+        connect(boxes[i], &QCheckBox::toggled, this, [this, boxes, sig](bool) {
+            emit (this->*sig)(currentMask(boxes));
+        });
+    }
+    row->addStretch();
+
+    // Insert the checkbox row right after the radio-button row in the main vertical layout
+    QVBoxLayout *vbox = qobject_cast<QVBoxLayout*>(layout());
+    if (vbox) {
+        int idx = vbox->indexOf(insertAfter);
+        if (idx >= 0)
+            vbox->insertLayout(idx + 1, row);
+        else
+            vbox->addLayout(row);
+    }
+}
+
+void SettingsDialog::applyPreset(QCheckBox *boxes[], int mask)
+{
+    for (int i = 0; i < LEVEL_COUNT; ++i) {
+        bool on = (mask & levelToBit(LEVEL_MIN + i)) != 0;
+        boxes[i]->blockSignals(true);
+        boxes[i]->setChecked(on);
+        boxes[i]->blockSignals(false);
+    }
+}
+
+int SettingsDialog::currentMask(QCheckBox * const boxes[]) const
+{
+    int mask = 0;
+    for (int i = 0; i < LEVEL_COUNT; ++i) {
+        if (boxes[i]->isChecked())
+            mask |= levelToBit(LEVEL_MIN + i);
+    }
+    return mask;
 }
 
 void SettingsDialog::refreshLicenseInfo()

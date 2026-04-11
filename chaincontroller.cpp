@@ -36,6 +36,7 @@ ChainController::ChainController(CameraSource camSource, QObject *parent) : QObj
     qRegisterMetaType<GRAINBUDS_MSGCODE>("GRAINBUDS_MSGCODE");
     qRegisterMetaType<GRAINBUDS_ERRTYPE>("GRAINBUDS_ERRTYPE");
     qRegisterMetaType<ALGO_TYPE>("ALGO_TYPE");
+    qRegisterMetaType<CameraSource>("CameraSource");
     qRegisterMetaType<QList<unsigned int*>>("QList<unsigned int*>");
     qRegisterMetaType<GX_FRAME_CALLBACK_PARAM>("GX_FRAME_CALLBACK_PARAM &");
     qRegisterMetaType<net_parameter>("net_parameter");
@@ -184,7 +185,7 @@ void ChainController::init()
     QString plcIp = (_cameraSource == CAM_LEFT) ? SP_GRAINBUDS_CHAINLEFT_PLC_IP : SP_GRAINBUDS_CHAINRIGHT_PLC_IP;
     int plcPort = (_cameraSource == CAM_LEFT) ? SP_GRAINBUDS_CHAINLEFT_PLC_PORT : SP_GRAINBUDS_CHAINRIGHT_PLC_PORT;
     _netModbus = new net_module(NET_ADAPTER_TYPE::MODBUS, plcIp, plcPort, QThread::Priority::TimeCriticalPriority);
-    _netModbus->setSlaveAddress(SP_GRAINBUDS_SLAVE_ADDR);
+    _netModbus->setSlaveAddress(_cameraSource == CAM_LEFT ? SP_GRAINBUDS_CHAINLEFT_SLAVE_ADDR : SP_GRAINBUDS_CHAINRIGHT_SLAVE_ADDR);
     _netModbus->setLabel(cameraLabel());
     connect(_netModbus, &net_module::result, this, &ChainController::handleNetwork);
     connect(this,&ChainController::executeModbusDate,_netModbus,&net_module::execute);
@@ -300,8 +301,8 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
 
         {
             FRAME_MSG imgMsg = _amImgList.takeFirst();
-            // Save defect image when algo result is not in {0, -2, -4}
-            if (r_.level != 0 && r_.level != -2 && r_.level != -4) {
+            // Always emit defect save; ImageHandler checks the level mask
+            {
                 SaveImageRequest req;
                 req.imageData = imgMsg.rgbImageData;
                 req.nWidth = imgMsg.nWidth;
@@ -336,8 +337,8 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
         _aclvlList.append(r_);
         {
             FRAME_MSG imgMsg = _acImgList.takeFirst();
-            // Save defect image when algo result is not in {0, -2, -4}
-            if (r_.level != 0 && r_.level != -2 && r_.level != -4) {
+            // Always emit defect save; ImageHandler checks the level mask
+            {
                 SaveImageRequest req;
                 req.imageData = imgMsg.rgbImageData;
                 req.nWidth = imgMsg.nWidth;
@@ -507,7 +508,7 @@ void ChainController::InitReady(ALGO_TYPE type_,QStringList featList)
         _algoInitSuccess = true;
         if(SP_VENUS_GRAINBUDS_SETTING_INSTANCE.isAutoTrig())
             _callAlgoTimer->start();
-        emit newMessage(GRAINBUDS_MSGCODE::ALGO_INIT_SUCCESS,"success");
+        emit newMessage(GRAINBUDS_MSGCODE::ALGO_INIT_SUCCESS, "algo init success");
     }
 }
 
@@ -927,7 +928,7 @@ void ChainController::handleCamInit(bool r_)
 void ChainController::handleTrigCntCalc()
 {
     _trigCalcTimer->stop();
-    //判断前相机trig是否正常，不正常的做处理
+    //判断A相机trig是否正常，不正常的做处理
     if(_aTrigCnt < FRAME_CNT_EVERY_CYCLE)
     {
         _contATrigErr++;
@@ -943,7 +944,7 @@ void ChainController::handleTrigCntCalc()
         int lostCnt =  FRAME_CNT_EVERY_CYCLE - _aTrigCnt;
         for(int i = 0; i < lostCnt; i++)
         {
-            SP_LOG_INFO("handle  front camer lost");
+            SP_LOG_INFO("handle " + cameraLabel() + " camera A lost");
             emit lostImage(pframe);
         }
     }
@@ -959,7 +960,7 @@ void ChainController::handleTrigCntCalc()
     else
         _contATrigErr = 0;
 
-    //判断后相机trig是否正常，不正常的做处理
+    //判断B相机trig是否正常，不正常的做处理
     if(_bTrigCnt < FRAME_CNT_EVERY_CYCLE)
     {
         _contBTrigErr++;
@@ -975,7 +976,7 @@ void ChainController::handleTrigCntCalc()
         int lostCnt =  FRAME_CNT_EVERY_CYCLE - _bTrigCnt;
         for(int i = 0; i < lostCnt; i++)
         {
-            SP_LOG_INFO("handle  back camer lost");
+            SP_LOG_INFO("handle " + cameraLabel() + " camera B lost");
             emit lostImage(pframe);
         }
     }
@@ -1091,8 +1092,8 @@ void ChainController::startAdjustMode()
 
 void GX_STDC ChainController::OnDeviceOfflineCallbackFun(void* pUserParam)
 {
-    SP_LOG_ERROR("front camera offline");
     ChainController* self = static_cast<ChainController*>(pUserParam);
+    SP_LOG_ERROR((self ? self->cameraLabel() : QStringLiteral("Unknown")) + " camera offline");
     if(self)
         emit self->handleCameraOffline(0);
     return;
@@ -1175,11 +1176,12 @@ GX_STATUS ChainController::openDevice(int no_)
 {
     SP_LOG_INFO("open device " + QString::number(no_));
     QString indexStr = QString::number(_matchedDeviceIndex);
+    std::string indexStdStr = indexStr.toStdString();
     GX_STATUS stat = GX_STATUS_SUCCESS;
     bool bImplementPacketSize = false;
     _stOpenParam[no_].accessMode = GX_ACCESS_EXCLUSIVE;
     _stOpenParam[no_].openMode = GX_OPEN_INDEX;
-    _stOpenParam[no_].pszContent = (char*)indexStr.toStdString().c_str();
+    _stOpenParam[no_].pszContent = (char*)indexStdStr.c_str();
     stat = GXOpenDevice(&_stOpenParam[no_], &_hDevice[no_]);
     _camStats[no_] = stat;
     if (stat == GX_STATUS_SUCCESS)
@@ -1310,18 +1312,20 @@ GX_STATUS ChainController::matchCamera()
     }
     QString targetUserID = (_cameraSource == CAM_LEFT) ? "L" : "R";
     _matchedDeviceIndex = -1;
+    _matchedAccessStatus = GX_ACCESS_STATUS_UNKNOWN;
     for(int i = 0; i < _nDeviceNum; i++)
     {
         QString userID = QString(pBaseinfo->szUserID).trimmed();
         if(userID == targetUserID)
         {
             _matchedDeviceIndex = i + 1; // 1-based index for GXOpenDevice
+            _matchedAccessStatus = pBaseinfo->accessStatus;
             _usedCamCnt++;
             QString macField = QString(pBaseinfo->szDeviceID);
             int startIndex = macField.indexOf("(", 0);
             int endIndex = macField.indexOf(")", startIndex);
             _macArry[0] = macField.mid(startIndex + 1, endIndex - startIndex - 1);
-            SP_LOG_DEBUG("matched camera userID:" + userID + ", MAC:" + _macArry[0]);
+            SP_LOG_DEBUG("matched camera userID:" + userID + ", MAC:" + _macArry[0] + ", accessStatus:" + QString::number(_matchedAccessStatus));
             break;
         }
         pBaseinfo++;
@@ -1370,33 +1374,48 @@ GX_STATUS ChainController::resetCamera()
                 SP_LOG_INFO("camera " + QString::number(i) + " 关闭失败");
         }
 
-        status = openDevice(i);
-        if(status != GX_STATUS_SUCCESS)
+        // Check access status first; only reset if the camera is not accessible
+        if(_matchedAccessStatus != GX_ACCESS_STATUS_READWRITE)
         {
-            status = GXGigEResetDevice(_macArry[i].toStdString().c_str(),GX_MANUFACTURER_SPECIFIC_RECONNECT);
-            if(status == GX_STATUS_SUCCESS)
-            {
-                SP_LOG_INFO("reset相机成功");
-                status = openDevice(i);
-                if(status != GX_STATUS_SUCCESS)
-                {
-                    SP_LOG_INFO("camera " + QString::number(i) + " 打开失败");
-                    return status;
-                }
-            }
-            else
+            SP_LOG_INFO("camera " + QString::number(i) + " access status: " + QString::number(_matchedAccessStatus) + ", resetting");
+            status = GXGigEResetDevice(_macArry[i].toStdString().c_str(), GX_MANUFACTURER_SPECIFIC_RECONNECT);
+            if(status != GX_STATUS_SUCCESS)
             {
                 SP_LOG_INFO("camera " + QString::number(i) + " 复位失败");
                 return status;
             }
+            SP_LOG_INFO("reset相机成功");
+            // Re-enumerate and re-match after reset
+            status = GXUpdateDeviceList(&_nDeviceNum, 1000);
+            if(status != GX_STATUS_SUCCESS || _nDeviceNum < _needCamCnt)
+            {
+                SP_LOG_ERROR("相机离线");
+                return GX_STATUS_ERROR;
+            }
+            status = matchCamera();
+            if(status != GX_STATUS_SUCCESS)
+            {
+                SP_LOG_ERROR("相机匹配失败");
+                return status;
+            }
+        }
+
+        status = openDevice(i);
+        if(status != GX_STATUS_SUCCESS)
+        {
+            SP_LOG_INFO("camera " + QString::number(i) + " 打开失败");
+            return status;
         }
     }
     SP_LOG_INFO("相机复位成功");
     return status;
 }
 
+static QMutex gxSdkMutex;
+
 void ChainController::findCamera()
 {
+    QMutexLocker sdkLocker(&gxSdkMutex);
     SP_LOG_DEBUG("find camera");
     GX_STATUS status = GXUpdateDeviceList(&_nDeviceNum, 1000);
     if ((status != GX_STATUS_SUCCESS)||(_nDeviceNum < _needCamCnt))

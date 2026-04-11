@@ -183,7 +183,7 @@ When both the AM result and AC result are available for a stick (both `_amlvlLis
 - **grainbudscontroller.cpp / .h** — "General" coordinator that lives on the **main thread**.
 - Creates and owns **two `ChainController` instances** (Left / Right), each on its own `QThread`.
 - Creates and owns a shared **`ImageHandler`** on a low-priority thread. Both chains emit `newImage(SaveImageRequest)` to this handler, which saves images to ramdisk/local disk and emits display-ready `QImage` signals forwarded to MainWindow as `newFrame(CameraSource, QImage, ALGO_TYPE)`.
-- Manages the **BlindGrab PLC** via a dedicated `net_module` (Modbus TCP). Writes process parameters on product type change; polls chain machine settings every 10 seconds to detect external PLC changes. Changes are recorded to the `.spm` file.
+- Manages the **BlindGrab PLC** via a dedicated `net_module` (Modbus TCP). Writes process parameters on product type change; polls running status and chain machine settings every 1 second (combined in a single timer, started only after PLC connects) to detect external PLC changes. Changes are recorded to the `.spm` file.
 - **Bridges chain ↔ MainWindow**: forwards each `ChainController` signal (e.g. `newMessage`, `stickLevel`, `plcOnlineChanged`) to MainWindow by re-emitting with a `CameraSource` tag.
 - Broadcasts `algoInit` signal down to both chains when the product type changes.
 - Exposes `chainController(CameraSource)` for direct access to a chain (e.g. for `setTriggerHW`).
@@ -203,7 +203,7 @@ When both the AM result and AC result are available for a stick (both `_amlvlLis
   - `net_modbus` — Modbus TCP client for PLC communication. **3 instances** are created (one per PLC):
     - **ChainLeft**: owned by `ChainController(CAM_LEFT)` — sends algo results, heartbeat, alarms; reads commands from ChainLeft PLC.
     - **ChainRight**: owned by `ChainController(CAM_RIGHT)` — sends algo results, heartbeat, alarms; reads commands from ChainRight PLC.
-    - **BlindGrab**: owned by `GrainBudsController` (the general) — writes process parameters on product type change; reads chain machine settings every 10 seconds to detect PLC-side changes.
+    - **BlindGrab**: owned by `GrainBudsController` (the general) — writes process parameters on product type change; reads running status and chain machine settings every 1 second to detect PLC-side changes.
 
 ### 4.5 Algorithm / Core Layer
 - **algo/** — Precompiled algorithm shared libraries (`libalgo.so`, `libkfs_bld.so`, `libkfs_fld.so`).
@@ -236,7 +236,7 @@ When both the AM result and AC result are available for a stick (both `_amlvlLis
 | Camera → App               | GX SDK (USB3) | Camera → Controller | Raw frame capture via hardware callback  |
 | App ↔ ChainLeft PLC       | Modbus TCP    | Bidirectional    | Send algo results, heartbeat, alarms; read commands |
 | App ↔ ChainRight PLC      | Modbus TCP    | Bidirectional    | Send algo results, heartbeat, alarms; read commands |
-| App ↔ BlindGrab PLC       | Modbus TCP    | Bidirectional    | Write process params on product change; read chain machine settings (10s poll) |
+| App ↔ BlindGrab PLC       | Modbus TCP    | Bidirectional    | Write process params on product change; read status & chain machine settings (1s poll) |
 
 All 3 Modbus connections are independent master instances with their own `QModbusTcpClient`, IP, port, and slave address.
 
@@ -252,7 +252,7 @@ All 3 Modbus connections are independent master instances with their own `QModbu
 │          ├─ ImageHandler → own thread (LowPriority)          │
 │          │   └─ Save images, convert to QImage for display   │
 │          ├─ BlindGrab net_module → own thread                │
-│          │   └─ Write params / Read settings (10s poll)      │
+│          │   └─ Write params / Read status+settings (1s poll)│
 │          ├─ owns ChainController[LEFT]  → chain thread       │
 │          └─ owns ChainController[RIGHT] → chain thread       │
 ├─────────────────────────────────────────────────────────────┤

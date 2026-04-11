@@ -289,6 +289,7 @@ private:
 
     QVector<QString> _macArry;
     int _matchedDeviceIndex = -1;
+    GX_ACCESS_STATUS_CMD _matchedAccessStatus = GX_ACCESS_STATUS_UNKNOWN;
     QTimer * _findCamTimer = nullptr;
     QTimer * _softTrigTimer = nullptr;
     QTimer * _callAlgoTimer = nullptr;

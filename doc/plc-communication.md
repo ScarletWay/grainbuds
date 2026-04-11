@@ -24,7 +24,7 @@ All 3 PLC connections are configured in `grainbuds.ini`:
 |------------|------------------|------------------|
 | PLC IP     | `chainLeftPlcIp`    | `0.0.0.0`    |
 | PLC Port   | `chainLeftPlcPort`  | `502`            |
-| Slave Addr | `slaveAddr`      | `-1`             |
+| Slave Addr | (hardcoded)      | `2`              |
 | Timeout    | (hardcoded)      | `100 ms`         |
 | Retries    | (hardcoded)      | `0`              |
 
@@ -34,7 +34,7 @@ All 3 PLC connections are configured in `grainbuds.ini`:
 |------------|------------------|------------------|
 | PLC IP     | `chainRightPlcIp`   | `0.0.0.0`    |
 | PLC Port   | `chainRightPlcPort` | `502`            |
-| Slave Addr | `slaveAddr`      | `-1`             |
+| Slave Addr | (hardcoded)      | `3`              |
 | Timeout    | (hardcoded)      | `100 ms`         |
 | Retries    | (hardcoded)      | `0`              |
 
@@ -44,7 +44,7 @@ All 3 PLC connections are configured in `grainbuds.ini`:
 |------------|------------------|------------------|
 | PLC IP     | `blindGrabIp`    | `0.0.0.0`    |
 | PLC Port   | `blindGrabPort`  | `502`            |
-| Slave Addr | `slaveAddr`      | `-1`             |
+| Slave Addr | (hardcoded)      | `1`              |
 | Timeout    | (hardcoded)      | `100 ms`         |
 | Retries    | (hardcoded)      | `0`              |
 
@@ -54,7 +54,7 @@ Settings are read via `GrainBudsSetting` singleton.
 
 Each of the 3 Modbus master instances follows the same connection lifecycle:
 
-1. On startup, each `ChainController` creates its own `net_module(MODBUS)` instance with the PLC IP, port, and slave address configured directly from INI.
+1. On startup, each `ChainController` creates its own `net_module(MODBUS)` instance with the PLC IP and port from INI and a hardcoded slave address (Left=2, Right=3). The `GrainBudsController` creates the BlindGrab instance with slave address 1.
 2. `net_Modbus::initObject()` creates a `QModbusTcpClient`, configures it with the PLC's IP/port, and starts a **500ms reconnect timer** that calls `connectToServer()`.
 3. On successful connection (`ConnectedState`), the reconnect timer stops and a `connectState(true)` signal is emitted.
 6. The controller's `plcConnectState(true)` handler starts the **150ms polling timer** (`_getCmdTimer`).
@@ -93,7 +93,26 @@ The BlindGrab PLC register range stores process parameters for the grab machine.
 
 | Register Name          | Address Range       | R/W   | Data Type         | Description                          |
 |------------------------|---------------------|-------|-------------------|--------------------------------------|
-| `BLINDGRAB_PARAM_REG`  | 0x4000 – 0x40F8     | Write | Holding Registers | Process parameters (feeding speed, grabbing intervals, thresholds, etc.) |
+| `BLINDGRAB_STATUS_REG` | 0x0005              | Read  | Holding Register (1 reg) | BlindGrab running status. Bits [3:0] encode the machine state: 0=Standby, 1=Homing, 2=Run, 3=Stopping, 4=Error. The algo type combobox is only enabled when state is 0 (Standby). |
+| `BLINDGRAB_PRODUCT_TYPE_REG` | 0x8009 – 0x8010 | R/W  | Holding Registers (×8) | Product type name (16 bytes, null-padded UTF-8). Read on connect to check if PLC product matches current selection; written when they differ. |
+
+#### BlindGrab Process Parameter Registers (detailed)
+
+The process parameters are split across multiple non-contiguous register blocks. Gap registers between defined fields are **not readable/writable** and must be skipped.
+
+| Group | Description | Addr (hex) | Addr (dec) | Size | Registers | Content |
+|-------|-------------|------------|------------|------|-----------|---------|
+| **LTRAN_A** | 左中间传送 (regs +0 to +4) | 0x4030–0x4034 | 16432–16436 | 5 regs (10 bytes) | `D_TRAN_A_PK_POS`, `D_TRAN_B_PK_POS`, `D_TRAN_A_PKWAIT_POS`, `D_TRAN_B_PKWAIT_POS`, `D_TRAN_PACK` | Transfer A/B pick positions, chain wait positions, grab rate thresholds |
+| **LTRAN_B** | 左中间传送 (reg +7) | 0x4037 | 16439 | 1 reg (2 bytes) | `D_TRAN_SHORT_TIME` | Short time parameter |
+| **RTRAN_A** | 右中间传送 (regs +0 to +4) | 0x4060–0x4064 | 16480–16484 | 5 regs (10 bytes) | `D_TRAN_A_PK_POS`, `D_TRAN_B_PK_POS`, `D_TRAN_A_PKWAIT_POS`, `D_TRAN_B_PKWAIT_POS`, `D_TRAN_PACK` | Transfer A/B pick positions, chain wait positions, grab rate thresholds |
+| **RTRAN_B** | 右中间传送 (reg +7) | 0x4067 | 16487 | 1 reg (2 bytes) | `D_TRAN_SHORT_TIME` | Short time parameter |
+| **PLA** | 左包装 (Pack Left) | 0x4070–0x4071 | 16496–16497 | 2 regs (4 bytes) | `D_PACK_THICK`, `D_PACK_NUM` | Pack thickness, pack count |
+| **PRA** | 右包装 (Pack Right) | 0x40B0–0x40B1 | 16560–16561 | 2 regs (4 bytes) | `D_PACK_THICK`, `D_PACK_NUM` | Pack thickness, pack count |
+| **SPL** | 左小包装 (Small Pack Left) | 0x40F0–0x40F3 | 16624–16627 | 4 regs (8 bytes) | `D_SPACK_PK_POS`, `D_SPACK_PD_POS`, `D_SPACK_THICK`, `D_SPACK_NUM` | Small pack pick/put positions, thickness, count |
+| **SPR** | 右小包装 (Small Pack Right) | 0x40F8–0x40FB | 16632–16635 | 4 regs (8 bytes) | `D_SPACK_PK_POS`, `D_SPACK_PD_POS`, `D_SPACK_THICK`, `D_SPACK_NUM` | Small pack pick/put positions, thickness, count |
+| **BG** | 盲抓参数 | 0x8001–0x8007 | 32769–32775 | 7 regs (14 bytes) | `M_BGA_LEFT_POS`, `M_BGA_RIGHT_POS`, `M_BGB_LEFT_POS`, `M_BGB_RIGHT_POS`, `M_BG_PICK_TIMES`, `M_BG_WIND_TIME`, `M_BG_OFFSET_POS` | A/B left/right positions (0.1mm), pick times, wind time, offset distance |
+
+> **Note:** LTRAN and RTRAN each have a 2-register gap (offsets +5, +6) between `D_TRAN_PACK` (+4) and `D_TRAN_SHORT_TIME` (+7). These gap registers are not accessible and must be stored/transmitted as separate blocks.
 
 ---
 
@@ -347,9 +366,27 @@ if (intvTime > 10) {
 
 The BlindGrab Modbus master instance communicates with the blind grab machine on its own cycle:
 
-#### 6.2.1 Write Process Parameters
+#### 6.2.1 Read Running Status & Process Parameters
 
-Process parameters (e.g., grabbing speed, feeding intervals, threshold adjustments) are written to the BlindGrab PLC register range `0x4000` – `0x40F8` as needed to coordinate the feeding of sticks onto both chain machines.
+The application uses a single **1000 ms** polling timer (`_blindGrabStatusTimer`) that reads both the running status and process parameters each cycle. The timer is started only after the BlindGrab PLC connection is established (not at init time).
+
+**Status read:** Polls `BLINDGRAB_STATUS_REG` (0x0005) to read the machine running state. Bits [3:0] of the 16-bit register encode the state:
+
+| Value | State          | Description                              |
+|-------|----------------|------------------------------------------|
+| 0     | `STATE_STDBY`  | Standby — algo type change is allowed    |
+| 1     | `STATE_HOMING` | Homing — algo type change is blocked     |
+| 2     | `STATE_RUN`    | Running — algo type change is blocked    |
+| 3     | `STATE_STOPPING` | Stopping — algo type change is blocked |
+| 4     | `STATE_ERR`    | Error — algo type change is blocked      |
+
+The algo type combobox (`cmb_algoType`) is **enabled only** when the state is `STATE_STDBY` (0). In all other states the combobox is disabled to prevent product type changes while the machine is active.
+
+**Parameter read:** In the same polling cycle, the BlindGrab process parameter register blocks (see §2.2 detailed table) are read back. The read data is forwarded to `MainWindow::handleBlindGrabParamRead()`, which compares the PLC-side parameters against the current `.spm` product configuration and auto-switches or updates as needed (see [Feature 1](feature1-algotype-combobox.md) §4a).
+
+#### 6.2.2 Write Process Parameters
+
+Process parameters (e.g., grabbing speed, feeding intervals, threshold adjustments) are written to the BlindGrab PLC process parameter register blocks (see §2.2 detailed table) as needed to coordinate the feeding of sticks onto both chain machines.
 
 ---
 
@@ -464,7 +501,10 @@ All Modbus commands (actions) the application uses to communicate with PLCs:
 | #  | Action                   | Direction | Register                    | Description                     |
 |----|--------------------------|-----------|-----------------------------|---------------------------------|
 | 1  | `RECONNECT`              | —         | —                           | Disconnect and reconnect PLC    |
-| 2  | `WRITE_BLINDGRAB_PARAM`  | Write     | 0x4000 – 0x40F8             | Write process parameters        |
+| 2  | `WRITE_BLINDGRAB_PARAM`  | Write     | See §2.2 detailed table       | Write process parameters (multiple non-contiguous register blocks) |
+| 3  | `READ_BLINDGRAB_PRODUCT_TYPE` | Read | 0x8009 – 0x8010            | Read product type name (8 regs = 16 bytes) |
+| 4  | `WRITE_BLINDGRAB_PRODUCT_TYPE` | Write | 0x8009 – 0x8010           | Write product type name (8 regs = 16 bytes) |
+| 5  | `READ_BLINDGRAB_STATUS`  | Read      | 0x0005                      | Read running status (bits [3:0]: 0=Standby, 1=Homing, 2=Run, 3=Stopping, 4=Error) |
 
 ---
 
@@ -511,6 +551,17 @@ A single consolidated table of every Modbus communication between the App and al
 
 | # | Source | Destination | Slave Addr | Register (Name) | Register (Addr) | Modbus Type | Size | Content | Note |
 |---|--------|-------------|------------|------------------|-----------------|-------------|------|---------|------|
-| 1 | App | PLC | 1 | `BLINDGRAB_PARAM_REG` | 0x4000 (16384) | Holding Register — Write | Up to 252 regs (0x4000–0x40F8) | Process parameters: slave addr, contDefCnt, camOffsetCnt, feeding speed, grab intervals, thresholds, etc. | Written when params change |
-| 2 | PLC | App | 1 | `BLINDGRAB_READY_REG` | 0x4100 (16640) | Holding Register — Read | 1 reg (16-bit) | BlindGrab ready status: b[0]=1 means ready | Polled periodically |
-| 3 | PLC | App | 1 | `BLINDGRAB_PARAM_REG` | 0x4000 (16384) | Holding Register — Read | Up to 252 regs (0x4000–0x40F8) | Read back process parameters for verification | On demand |
+| 1 | App | PLC | 1 | `LTRAN_A` | 0x4030 (16432) | Holding Register — Write | 5 regs (0x4030–0x4034) | Left transfer: A/B pick positions, chain wait positions, grab rate thresholds | Written when params change |
+| 2 | App | PLC | 1 | `LTRAN_B` | 0x4037 (16439) | Holding Register — Write | 1 reg | Left transfer: short time parameter | Written when params change |
+| 3 | App | PLC | 1 | `RTRAN_A` | 0x4060 (16480) | Holding Register — Write | 5 regs (0x4060–0x4064) | Right transfer: A/B pick positions, chain wait positions, grab rate thresholds | Written when params change |
+| 4 | App | PLC | 1 | `RTRAN_B` | 0x4067 (16487) | Holding Register — Write | 1 reg | Right transfer: short time parameter | Written when params change |
+| 5 | App | PLC | 1 | `PLA` | 0x4070 (16496) | Holding Register — Write | 2 regs (0x4070–0x4071) | Left pack: thickness, count | Written when params change |
+| 6 | App | PLC | 1 | `PRA` | 0x40B0 (16560) | Holding Register — Write | 2 regs (0x40B0–0x40B1) | Right pack: thickness, count | Written when params change |
+| 7 | App | PLC | 1 | `SPL` | 0x40F0 (16624) | Holding Register — Write | 4 regs (0x40F0–0x40F3) | Left small pack: pick/put positions, thickness, count | Written when params change |
+| 8 | App | PLC | 1 | `SPR` | 0x40F8 (16632) | Holding Register — Write | 4 regs (0x40F8–0x40FB) | Right small pack: pick/put positions, thickness, count | Written when params change |
+| 9 | App | PLC | 1 | `BG` | 0x8001 (32769) | Holding Register — Write | 7 regs (0x8001–0x8007) | BG positions (0.1mm), pick times, wind time, offset | Written when params change |
+| 10 | PLC | App | 1 | (same blocks as #1–#9) | (same addresses) | Holding Register — Read | (same sizes) | Read back process parameters for verification | Polled every 1 s |
+| 11 | PLC | App | 1 | `BLINDGRAB_READY_REG` | 0x4100 (16640) | Holding Register — Read | 1 reg (16-bit) | BlindGrab ready status: b[0]=1 means ready | Polled periodically |
+| 12 | PLC | App | 1 | `BLINDGRAB_PRODUCT_TYPE_REG` | 0x8009 (32777) | Holding Register — Read | 8 regs (16 bytes) | Product type name (null-padded UTF-8). Read on PLC connect to verify product match. | Read once on connect |
+| 13 | App | PLC | 1 | `BLINDGRAB_PRODUCT_TYPE_REG` | 0x8009 (32777) | Holding Register — Write | 8 regs (16 bytes) | Product type name (null-padded UTF-8). Written when PLC product differs from current selection, along with process parameters. | Written on mismatch |
+| 14 | PLC | App | 1 | `BLINDGRAB_STATUS_REG` | 0x0005 (5) | Holding Register — Read | 1 reg (16-bit) | Running status: bits [3:0] = state (0=Standby, 1=Homing, 2=Run, 3=Stopping, 4=Error). Algo type combobox enabled only when state=0. | Polled every 1 s |

@@ -33,9 +33,6 @@ public:
 #define SP_GRAINBUDS_OUTIMG (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.outImg())
 
 
-    uint16_t slaveAddr();
-#define SP_GRAINBUDS_SLAVE_ADDR (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.slaveAddr())
-
     // [r] blindgrab plc ip/port
     QString blindGrabIp();
 #define SP_GRAINBUDS_BLINDGRAB_IP (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.blindGrabIp())

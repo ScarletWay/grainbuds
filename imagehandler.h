@@ -21,6 +21,8 @@
 #include "grainbudsconstants.h"
 #include "settingsdialog.h"
 
+// For levelToBit() — defined in settingsdialog.h
+
 namespace Speedpro { namespace Venus { namespace GrainBuds {
 
 struct SaveImageRequest
@@ -58,7 +60,7 @@ public:
     /// Stop the worker thread gracefully.
     void stop();
 
-    void setImageSaveMode(CameraSource src, ImageSaveMode mode);
+    void setImageSaveLevelMask(CameraSource src, int levelMask);
 
 signals:
     /// Emitted after processing, carrying the display-ready QImage.
@@ -74,7 +76,7 @@ private:
     QThread _workerThread;
     QThread _diskWriteThread;
     DiskWriter *_diskWriter = nullptr;
-    std::atomic<int> _saveMode[2];  // stores ImageSaveMode; atomic for cross-thread safety
+    std::atomic<int> _saveLevelMask[2];  // stores level bitmask; atomic for cross-thread safety
 };
 
 } } }

@@ -37,7 +37,7 @@ void net_result::setValue(NET_RESULTS _i, PackStatInfo r_)
 
 void net_result::getValue(NET_RESULTS _i, uint16_t & r_) const
 {
-    if (hasContent(_i, NET_RESULTS::NET_RES_CMD) || hasContent(_i, NET_RESULTS::NET_RES_DEV_ADDR))
+    if (hasContent(_i, NET_RESULTS::NET_RES_CMD) || hasContent(_i, NET_RESULTS::NET_RES_DEV_ADDR) || hasContent(_i, NET_RESULTS::NET_RES_BLINDGRAB_STATUS))
     {
         r_ = _uint16Res;
     }

@@ -10,6 +10,7 @@
 #include "licensetimeguard.h"
 #include "licensemanager.h"
 #include <QApplication>
+#include <QIcon>
 #include <QMessageBox>
 #include <QSettings>
 #include "iostream"
@@ -35,6 +36,7 @@ int main(int argc, char *argv[])
     }
 
     QApplication a(argc, argv);
+    a.setWindowIcon(QIcon(":/xm_icon.png"));
 
     // retrieve log level from command line
     foreach(QString s, QCoreApplication::arguments())

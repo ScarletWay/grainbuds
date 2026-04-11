@@ -57,15 +57,15 @@ MainWindow::MainWindow(LicenseTimeGuard *timeGuard, LicenseManager *licenseManag
     connect(_statusSettingsBtn, &QPushButton::clicked, this, [this]() {
         if (!_settingsDialog) {
             _settingsDialog = new SettingsDialog(_licenseManager, this);
-            connect(_settingsDialog, &SettingsDialog::imageSaveModeLeftChanged, this, [this](ImageSaveMode mode) {
-                _imageSaveModeLeft = mode;
+            connect(_settingsDialog, &SettingsDialog::imageSaveLevelsLeftChanged, this, [this](int mask) {
+                _imageSaveLevelMaskLeft = mask;
                 if (_controller)
-                    _controller->setImageSaveMode(CAM_LEFT, mode);
+                    _controller->setImageSaveLevelMask(CAM_LEFT, mask);
             });
-            connect(_settingsDialog, &SettingsDialog::imageSaveModeRightChanged, this, [this](ImageSaveMode mode) {
-                _imageSaveModeRight = mode;
+            connect(_settingsDialog, &SettingsDialog::imageSaveLevelsRightChanged, this, [this](int mask) {
+                _imageSaveLevelMaskRight = mask;
                 if (_controller)
-                    _controller->setImageSaveMode(CAM_RIGHT, mode);
+                    _controller->setImageSaveLevelMask(CAM_RIGHT, mask);
             });
         }
         _settingsDialog->refreshLicenseInfo();
@@ -141,9 +141,9 @@ MainWindow::MainWindow(LicenseTimeGuard *timeGuard, LicenseManager *licenseManag
             }
             _statusLicenseLabel->setStyleSheet("color: red; font-weight: bold;");
             _statusLicenseLabel->setText(QStringLiteral("License: 异常"));
-            for (int i = 0; i < 2; ++i) {
-                if (_panels[i].txt_spMsg)
-                    _panels[i].txt_spMsg->append(TEXT_LOG(QStringLiteral("系统时间异常，检测已停止")));
+            if (_panels[0].txt_spMsg) {
+                _panels[0].txt_spMsg->append(TEXT_LOG(QStringLiteral("系统时间异常，检测已停止")));
+                SP_LOG_INFO(QStringLiteral("系统时间异常，检测已停止"));
             }
         });
         connect(_timeGuard, &LicenseTimeGuard::daysRemainingUpdated, this, [this](int /*daysLeft*/) {
@@ -172,6 +172,7 @@ MainWindow::MainWindow(LicenseTimeGuard *timeGuard, LicenseManager *licenseManag
         p.lblGood->setText("0");
         p.lblRate->setText("N/A");
         p.txt_spMsg->append(TEXT_LOG(QString("reset count (%1)").arg(cameraSourceLabel(src))));
+        SP_LOG_INFO(QString("reset count (%1)").arg(cameraSourceLabel(src)));
     };
     connect(ui->btnReset_left, &QPushButton::clicked, this, [=]() { resetPanel(CAM_LEFT); });
     connect(ui->btnReset_right, &QPushButton::clicked, this, [=]() { resetPanel(CAM_RIGHT); });
@@ -234,18 +235,42 @@ void MainWindow::initController()
     // BlindGrab PLC signals
     connect(_controller, &GrainBudsController::blindGrabParamRead,
             this, &MainWindow::handleBlindGrabParamRead);
+    connect(_controller, &GrainBudsController::blindGrabProductTypeRead,
+            this, &MainWindow::handleBlindGrabProductTypeRead);
     connect(_controller, &GrainBudsController::blindGrabReady,
             this, [this]() {
-        ui->cmb_algoType->setEnabled(true);
-        for (int i = 0; i < 2; ++i) {
-            if (_panels[i].txt_spMsg)
-                _panels[i].txt_spMsg->append(TEXT_LOG("盲抓PLC就绪"));
+        if (_panels[0].txt_spMsg) {
+            _panels[0].txt_spMsg->append(TEXT_LOG("盲抓PLC就绪"));
+            SP_LOG_INFO(QStringLiteral("盲抓PLC就绪"));
         }
     });
     connect(_controller, &GrainBudsController::blindGrabConnectedChanged,
             this, [this](bool connected) {
         _blindGrabConnected = connected;
         ui->lbl_plcStatus_blindGrab->setStyleSheet(connected ? "color: green;" : "color: red;");
+        if (!connected)
+            ui->cmb_algoType->setEnabled(false);
+    });
+    connect(_controller, &GrainBudsController::blindGrabStatusChanged,
+            this, [this](int state) {
+        // Only allow algo type change when BlindGrab is in standby
+        bool canChange = (state == BlindGrabRunState::STATE_STDBY);
+        ui->cmb_algoType->setEnabled(canChange);
+        // If a product sync is pending and PLC is now standby, perform the write
+        if (canChange && _pendingBlindGrabSync) {
+            _pendingBlindGrabSync = false;
+            int curIdx = ui->cmb_algoType->currentIndex();
+            if (_spmLoader && curIdx >= 0 && curIdx < _spmLoader->count()) {
+                SpmLoader::AlgoTypeEntry curEntry = _spmLoader->typeAt(curIdx);
+                sendBlindGrabProductType(curEntry.name);
+                writeBlindGrabParamsToPlc(curEntry);
+                if (_panels[0].txt_spMsg) {
+                    _panels[0].txt_spMsg->append(TEXT_LOG(
+                        QString("盲抓PLC就绪, 已同步产品: %1").arg(curEntry.name)));
+                    SP_LOG_INFO(QString("盲抓PLC就绪, 已同步产品: %1").arg(curEntry.name));
+                }
+            }
+        }
     });
 
     // Use queued invocation so init() runs after event loop starts
@@ -287,6 +312,7 @@ void MainWindow::handleNewMessage(CameraSource src, GRAINBUDS_MSGCODE code, cons
         break;
     }
     panel.txt_spMsg->append(TEXT_LOG(msg));
+    SP_LOG_INFO(msg);
     panel.txt_spMsg->verticalScrollBar()->setValue(panel.txt_spMsg->verticalScrollBar()->maximum());
 }
 
@@ -459,14 +485,12 @@ void MainWindow::handleShowImage(CameraSource src, const QImage &image, ALGO_TYP
     // Pick the target label based on algorithm type
     QLabel *targetLabel = (type == ALGO_TYPE::AM) ? panel.imglbl_am : panel.imglbl_ac;
 
-    SP_LOG_INFO("show img start");
     try {
         QImage objImgScaled = image.scaled(targetLabel->width(), targetLabel->height(), Qt::IgnoreAspectRatio, Qt::FastTransformation);
         targetLabel->setPixmap(QPixmap::fromImage(objImgScaled));
     } catch (const std::exception& e) {
         SP_LOG_WARN("handleShowImage exception: " + QString(e.what()));
     }
-    SP_LOG_INFO("show img end");
 }
 
 void MainWindow::on_btn_reboot_clicked()
@@ -524,6 +548,7 @@ void MainWindow::handleSticklvl(CameraSource src, int lvl)
 
         // Write overall algo result to the message area
         panel.txt_spMsg->append(TEXT_LOG(QStringLiteral("综合结果: %1").arg(lvl)));
+        SP_LOG_INFO(QStringLiteral("综合结果: %1").arg(lvl));
         panel.txt_spMsg->verticalScrollBar()->setValue(panel.txt_spMsg->verticalScrollBar()->maximum());
     }
 }
@@ -620,93 +645,110 @@ void MainWindow::onAlgoTypeChanged(int index)
     // Reinit algos with new parameters
     emit algoInit();
 
-    // Send chainMachineSettings to BlindGrab PLC
-    sendChainMachineSettings(entry.chainMachineSettings);
+    // Write the product type name to BlindGrab PLC
+    sendBlindGrabProductType(entry.name);
 
-    for (int i = 0; i < 2; ++i) {
-        if (_panels[i].txt_spMsg)
-            _panels[i].txt_spMsg->append(TEXT_LOG(QString("产品类型切换: %1").arg(entry.name)));
+    // Write blindgrab TLV block parameters to PLC (with product name check)
+    writeBlindGrabParamsToPlc(entry);
+
+    if (_panels[0].txt_spMsg) {
+        _panels[0].txt_spMsg->append(TEXT_LOG(QString("产品类型切换: %1").arg(entry.name)));
+        SP_LOG_INFO(QString("产品类型切换: %1").arg(entry.name));
     }
-}
-
-void MainWindow::sendChainMachineSettings(const QJsonObject &settings)
-{
-    // Encode chainMachineSettings as register data for BlindGrab PLC
-    QByteArray data;
-
-    // Pack settings into register data (each value as 16-bit big-endian)
-    int slaveAddr = settings.value("slaveAddr").toInt(0);
-    int contDefCnt = settings.value("contDefCnt").toInt(0);
-    int camOffsetCnt = settings.value("camOffsetCnt").toInt(0);
-
-    // Register layout: [slaveAddr][contDefCnt][camOffsetCnt]
-    data.append(static_cast<char>((slaveAddr >> 8) & 0xFF));
-    data.append(static_cast<char>(slaveAddr & 0xFF));
-    data.append(static_cast<char>((contDefCnt >> 8) & 0xFF));
-    data.append(static_cast<char>(contDefCnt & 0xFF));
-    data.append(static_cast<char>((camOffsetCnt >> 8) & 0xFF));
-    data.append(static_cast<char>(camOffsetCnt & 0xFF));
-
-    // Send via general controller's BlindGrab connection
-    if (_controller)
-        _controller->sendBlindGrabParam(data);
 }
 
 void MainWindow::handleBlindGrabParamRead(const QByteArray &plcData)
 {
-    if (plcData.size() < 6 || !_spmLoader || _spmLoader->count() == 0)
+    if (plcData.isEmpty() || !_spmLoader || _spmLoader->count() == 0)
         return;
 
-    // Decode 3 registers from PLC: [slaveAddr][contDefCnt][camOffsetCnt]
-    int plcSlaveAddr   = (static_cast<uchar>(plcData[0]) << 8) | static_cast<uchar>(plcData[1]);
-    int plcContDefCnt  = (static_cast<uchar>(plcData[2]) << 8) | static_cast<uchar>(plcData[3]);
-    int plcCamOffset   = (static_cast<uchar>(plcData[4]) << 8) | static_cast<uchar>(plcData[5]);
-
-    // Compare with current combobox selection
+    // plcData contains TLV block records (without the 16-byte product name header)
     int curIdx = ui->cmb_algoType->currentIndex();
     if (curIdx < 0 || curIdx >= _spmLoader->count())
         return;
 
     SpmLoader::AlgoTypeEntry curEntry = _spmLoader->typeAt(curIdx);
-    QJsonObject curSettings = curEntry.chainMachineSettings;
-    if (plcSlaveAddr  == curSettings.value("slaveAddr").toInt(0) &&
-        plcContDefCnt == curSettings.value("contDefCnt").toInt(0) &&
-        plcCamOffset  == curSettings.value("camOffsetCnt").toInt(0)) {
-        return; // PLC matches current selection, nothing to do
-    }
+    QByteArray spmBlockData = SpmLoader::blindGrabBlockData(curEntry.blindGrabData);
 
-    // Build QJsonObject from PLC values
-    QJsonObject plcSettings;
-    plcSettings["slaveAddr"] = plcSlaveAddr;
-    plcSettings["contDefCnt"] = plcContDefCnt;
-    plcSettings["camOffsetCnt"] = plcCamOffset;
-
-    // Find a matching algo type entry from spm
-    int matchIdx = -1;
-    for (int i = 0; i < _spmLoader->count(); ++i) {
-        QJsonObject s = _spmLoader->typeAt(i).chainMachineSettings;
-        if (s.value("slaveAddr").toInt(0)    == plcSlaveAddr &&
-            s.value("contDefCnt").toInt(0)   == plcContDefCnt &&
-            s.value("camOffsetCnt").toInt(0)  == plcCamOffset) {
-            matchIdx = i;
-            break;
-        }
-    }
-
-    if (matchIdx >= 0 && matchIdx != curIdx) {
-        // PLC values match a different known product type — switch to it
-        SP_LOG_INFO("BlindGrab PLC product changed, switching to: " + _spmLoader->typeAt(matchIdx).name);
-        // Changing combobox triggers onAlgoTypeChanged which handles
-        // ini writes, PLC writes, algo reinit, and controller reset
-        ui->cmb_algoType->setCurrentIndex(matchIdx);
-    } else if (matchIdx < 0) {
-        // PLC values don't match any known entry — record to current entry in .spm
-        SP_LOG_INFO("BlindGrab PLC settings changed, recording to .spm");
-        _spmLoader->updateChainMachineSettings(curIdx, plcSettings);
+    // Compare PLC block data with SPM block data — PLC is authority, save to SPM if different
+    if (!spmBlockData.isEmpty() && plcData != spmBlockData) {
+        SP_LOG_INFO(QString("BlindGrab register blocks differ from SPM (%1), saving")
+                    .arg(curEntry.name));
+        QByteArray fullData = SpmLoader::buildBlindGrabData(curEntry.name, plcData);
+        _spmLoader->updateBlindGrabData(curIdx, fullData);
         _spmLoader->save();
-        for (int i = 0; i < 2; ++i) {
-            if (_panels[i].txt_spMsg)
-                _panels[i].txt_spMsg->append(TEXT_LOG("盲抓PLC参数变更, 已记录到.spm"));
-        }
+    } else if (spmBlockData.isEmpty()) {
+        // No SPM data yet — store PLC data as initial
+        QByteArray fullData = SpmLoader::buildBlindGrabData(curEntry.name, plcData);
+        _spmLoader->updateBlindGrabData(curIdx, fullData);
+        _spmLoader->save();
     }
+}
+
+void MainWindow::sendBlindGrabProductType(const QString &name)
+{
+    // Encode product name as 16 bytes (8 registers), null-padded
+    QByteArray nameBytes = name.toUtf8().left(16);
+    while (nameBytes.size() < 16)
+        nameBytes.append('\0');
+
+    // Update local tracking so subsequent writeBlindGrabParamsToPlc checks pass
+    _plcProductType = name;
+
+    if (_controller)
+        _controller->sendBlindGrabProductType(nameBytes);
+}
+
+void MainWindow::handleBlindGrabProductTypeRead(const QByteArray &plcData)
+{
+    if (!_spmLoader || _spmLoader->count() == 0)
+        return;
+
+    // Decode product type name from PLC registers (null-terminated ASCII)
+    QByteArray trimmed = plcData;
+    int nullPos = trimmed.indexOf('\0');
+    if (nullPos >= 0)
+        trimmed.truncate(nullPos);
+    _plcProductType = QString::fromUtf8(trimmed).trimmed();
+
+    // Compare with current selection
+    int curIdx = ui->cmb_algoType->currentIndex();
+    if (curIdx < 0 || curIdx >= _spmLoader->count())
+        return;
+
+    SpmLoader::AlgoTypeEntry curEntry = _spmLoader->typeAt(curIdx);
+    if (_plcProductType == curEntry.name) {
+        SP_LOG_INFO("BlindGrab PLC product type matches current selection: " + curEntry.name);
+        return;
+    }
+
+    // Product type differs — defer write until PLC is in standby
+    SP_LOG_INFO("BlindGrab PLC product type mismatch (PLC: " + _plcProductType +
+                ", current: " + curEntry.name + "), waiting for standby to sync");
+    _pendingBlindGrabSync = true;
+
+    if (_panels[0].txt_spMsg) {
+        _panels[0].txt_spMsg->append(TEXT_LOG(
+            QString("盲抓PLC产品类型不一致, 等待就绪后同步: %1").arg(curEntry.name)));
+        SP_LOG_INFO(QString("盲抓PLC产品类型不一致, 等待就绪后同步: %1").arg(curEntry.name));
+    }
+}
+
+void MainWindow::writeBlindGrabParamsToPlc(const SpmLoader::AlgoTypeEntry &entry)
+{
+    // Check product name: PLC product must match bin file header before writing params
+    QString binProductName = SpmLoader::blindGrabProductName(entry.blindGrabData);
+    if (_plcProductType != binProductName) {
+        QString msg = QString("盲抓PLC产品名称不一致 (PLC: %1, 文件: %2), 不写入参数")
+                      .arg(_plcProductType, binProductName);
+        SP_LOG_WARN(msg);
+        if (_panels[0].txt_spMsg)
+            _panels[0].txt_spMsg->append(TEXT_LOG(msg));
+        return;
+    }
+
+    // Extract TLV block data (skip 16-byte product name header) and write to PLC
+    QByteArray blockData = SpmLoader::blindGrabBlockData(entry.blindGrabData);
+    if (!blockData.isEmpty() && _controller)
+        _controller->sendBlindGrabParam(blockData);
 }

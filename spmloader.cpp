@@ -41,35 +41,43 @@ bool SpmLoader::load(const QString &spmFilePath)
     if (unzip.exitCode() != 0)
         return false;
 
-    // Find the JSON file inside the extracted directory
-    QString jsonFilePath;
-    QDirIterator it(tempDir.path(), QStringList() << "*.json", QDir::Files, QDirIterator::Subdirectories);
-    if (it.hasNext()) {
-        jsonFilePath = it.next();
-    }
-    if (jsonFilePath.isEmpty())
-        return false;
+    // Each product type has its own folder containing algo.json and blindgrab.bin
+    QDir extractedDir(tempDir.path());
+    QStringList typeDirs = extractedDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
 
-    QFile jsonFile(jsonFilePath);
-    if (!jsonFile.open(QIODevice::ReadOnly))
-        return false;
+    for (const QString &dirName : typeDirs) {
+        QString typeDir = extractedDir.filePath(dirName);
 
-    QJsonParseError parseError;
-    QJsonDocument doc = QJsonDocument::fromJson(jsonFile.readAll(), &parseError);
-    jsonFile.close();
-
-    if (parseError.error != QJsonParseError::NoError)
-        return false;
-
-    QJsonObject root = doc.object();
-    QJsonArray typesArray = root.value("types").toArray();
-
-    for (const QJsonValue &val : typesArray) {
-        QJsonObject obj = val.toObject();
         AlgoTypeEntry entry;
-        entry.name = obj.value("name").toString();
-        entry.algoParams = obj.value("algoParams").toObject();
-        entry.chainMachineSettings = obj.value("chainMachineSettings").toObject();
+        entry.name = dirName;
+
+        // Read algo.json
+        QFile algoFile(typeDir + "/algo.json");
+        if (algoFile.open(QIODevice::ReadOnly)) {
+            QJsonParseError parseError;
+            QJsonDocument doc = QJsonDocument::fromJson(algoFile.readAll(), &parseError);
+            algoFile.close();
+            if (parseError.error == QJsonParseError::NoError)
+                entry.algoParams = doc.object();
+        }
+
+        // Read chain.json
+        QFile chainFile(typeDir + "/chain.json");
+        if (chainFile.open(QIODevice::ReadOnly)) {
+            QJsonParseError parseError;
+            QJsonDocument doc = QJsonDocument::fromJson(chainFile.readAll(), &parseError);
+            chainFile.close();
+            if (parseError.error == QJsonParseError::NoError)
+                entry.chainMachineSettings = doc.object();
+        }
+
+        // Read blindgrab.bin
+        QFile binFile(typeDir + "/blindgrab.bin");
+        if (binFile.open(QIODevice::ReadOnly)) {
+            entry.blindGrabData = binFile.readAll();
+            binFile.close();
+        }
+
         if (!entry.name.isEmpty())
             _types.append(entry);
     }
@@ -112,39 +120,84 @@ void SpmLoader::updateChainMachineSettings(int index, const QJsonObject &setting
         _types[index].chainMachineSettings = settings;
 }
 
+void SpmLoader::updateBlindGrabData(int index, const QByteArray &data)
+{
+    if (index >= 0 && index < _types.count())
+        _types[index].blindGrabData = data;
+}
+
 bool SpmLoader::save()
 {
     if (_spmFilePath.isEmpty() || _types.isEmpty())
         return false;
 
-    QJsonArray typesArray;
-    for (const auto &entry : _types) {
-        QJsonObject obj;
-        obj["name"] = entry.name;
-        obj["algoParams"] = entry.algoParams;
-        obj["chainMachineSettings"] = entry.chainMachineSettings;
-        typesArray.append(obj);
-    }
-    QJsonObject root;
-    root["types"] = typesArray;
-    QJsonDocument doc(root);
-
     QTemporaryDir tempDir;
     if (!tempDir.isValid())
         return false;
 
-    QString jsonPath = tempDir.path() + "/algotypes.json";
-    QFile jsonFile(jsonPath);
-    if (!jsonFile.open(QIODevice::WriteOnly))
-        return false;
-    jsonFile.write(doc.toJson());
-    jsonFile.close();
+    QStringList filesToZip;
+
+    for (const auto &entry : _types) {
+        QString typeDir = tempDir.path() + "/" + entry.name;
+        QDir().mkpath(typeDir);
+
+        // Write algo.json
+        QFile algoFile(typeDir + "/algo.json");
+        if (!algoFile.open(QIODevice::WriteOnly))
+            return false;
+        algoFile.write(QJsonDocument(entry.algoParams).toJson());
+        algoFile.close();
+        filesToZip << entry.name + "/algo.json";
+
+        // Write chain.json
+        QFile chainFile(typeDir + "/chain.json");
+        if (!chainFile.open(QIODevice::WriteOnly))
+            return false;
+        chainFile.write(QJsonDocument(entry.chainMachineSettings).toJson());
+        chainFile.close();
+        filesToZip << entry.name + "/chain.json";
+
+        // Write blindgrab.bin
+        QFile binFile(typeDir + "/blindgrab.bin");
+        if (!binFile.open(QIODevice::WriteOnly))
+            return false;
+        binFile.write(entry.blindGrabData);
+        binFile.close();
+        filesToZip << entry.name + "/blindgrab.bin";
+    }
 
     // Remove old .spm and create new one
     QFile::remove(_spmFilePath);
     QProcess zip;
-    zip.start("zip", QStringList() << "-j" << _spmFilePath << jsonPath);
+    zip.setWorkingDirectory(tempDir.path());
+    zip.start("zip", QStringList() << "-r" << _spmFilePath << filesToZip);
     if (!zip.waitForFinished(10000))
         return false;
     return zip.exitCode() == 0;
+}
+
+QString SpmLoader::blindGrabProductName(const QByteArray &data)
+{
+    if (data.size() < BLINDGRAB_PRODUCT_NAME_SIZE)
+        return QString();
+    QByteArray header = data.left(BLINDGRAB_PRODUCT_NAME_SIZE);
+    int nullPos = header.indexOf('\0');
+    if (nullPos >= 0)
+        header.truncate(nullPos);
+    return QString::fromUtf8(header).trimmed();
+}
+
+QByteArray SpmLoader::blindGrabBlockData(const QByteArray &data)
+{
+    if (data.size() <= BLINDGRAB_PRODUCT_NAME_SIZE)
+        return QByteArray();
+    return data.mid(BLINDGRAB_PRODUCT_NAME_SIZE);
+}
+
+QByteArray SpmLoader::buildBlindGrabData(const QString &productName, const QByteArray &blockData)
+{
+    QByteArray nameBytes = productName.toUtf8().left(BLINDGRAB_PRODUCT_NAME_SIZE);
+    while (nameBytes.size() < BLINDGRAB_PRODUCT_NAME_SIZE)
+        nameBytes.append('\0');
+    return nameBytes + blockData;
 }

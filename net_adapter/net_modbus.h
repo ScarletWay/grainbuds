@@ -17,6 +17,9 @@
 #include "stable.h"
 #include <net_adapter/net_adapter.h>
 #include <net_adapter/net_parameter.h>
+#include "grainbudsconstants.h"
+
+using namespace Speedpro::Venus::GrainBuds;
 
 #define BIT16_M_TO_N(x, m, n)  ((quint16)(x << (15-(n))) >> ((15 - (n)) + (m)))
 
@@ -93,6 +96,14 @@ private:
     uint32_t _lastRegAddr = -1;
     QList <net_parameter> _netList;
     QString _label;
+
+    // Block-by-block blindgrab param read state (TLV blocks)
+    QByteArray _blindGrabParamBuf;
+    int _blindGrabBlockIdx = -1;
+
+    // Block-by-block blindgrab param write state (TLV blocks)
+    QByteArray _blindGrabWriteBuf;
+    int _blindGrabWriteBlockIdx = -1;
 };
 
 } } }

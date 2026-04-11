@@ -234,14 +234,20 @@ void net_Modbus::readHoldingRegister(int start_add,quint16 numbers)
         else
         {
             SP_LOG_WARN("Read holding reply error");
-            emit connectState(false);
+            net_result res;
+            res.setValue(NET_RES_READ_TIMEOUT, _lastRegAddr);
+            emit result(res);
             delete reply;
+            handleNextData(false);
         }
     }
     else
     {
         SP_LOG_WARN("Read holding error");
-        emit connectState(false);
+        net_result res;
+        res.setValue(NET_RES_READ_TIMEOUT, _lastRegAddr);
+        emit result(res);
+        handleNextData(false);
     }
 }
 
@@ -268,7 +274,43 @@ void net_Modbus::reply_ReadHoldingRegister()
     {
         sucs = true;
         const QModbusDataUnit unit = reply->result();
-        switch (unit.startAddress()) {
+        int startAddr = unit.startAddress();
+
+        // Handle block-by-block blindgrab param reads (TLV blocks)
+        if (_blindGrabBlockIdx >= 0
+            && _blindGrabBlockIdx < BLINDGRAB_REG_BLOCK_COUNT
+            && startAddr == BLINDGRAB_REG_BLOCKS[_blindGrabBlockIdx].addr)
+        {
+            // Append TLV record: [2B addr][2B len_in_bytes][data]
+            uint16_t addr = BLINDGRAB_REG_BLOCKS[_blindGrabBlockIdx].addr;
+            uint16_t dataLen = unit.valueCount() * 2;
+            _blindGrabParamBuf.append(static_cast<char>((addr >> 8) & 0xFF));
+            _blindGrabParamBuf.append(static_cast<char>(addr & 0xFF));
+            _blindGrabParamBuf.append(static_cast<char>((dataLen >> 8) & 0xFF));
+            _blindGrabParamBuf.append(static_cast<char>(dataLen & 0xFF));
+            for (uint16_t i = 0; i < unit.valueCount(); i++)
+            {
+                _blindGrabParamBuf.append(static_cast<char>((unit.value(i) & 0xFF00) >> 8));
+                _blindGrabParamBuf.append(static_cast<char>(unit.value(i) & 0xFF));
+            }
+            _blindGrabBlockIdx++;
+            if (_blindGrabBlockIdx < BLINDGRAB_REG_BLOCK_COUNT)
+            {
+                // More blocks to read
+                readHoldingRegister(BLINDGRAB_REG_BLOCKS[_blindGrabBlockIdx].addr,
+                                    BLINDGRAB_REG_BLOCKS[_blindGrabBlockIdx].regCount);
+                reply->deleteLater();
+                return;
+            }
+            // All blocks received — emit full TLV block data result
+            res.setValue(NET_RESULTS::NET_RES_READ_FEED_MSG, _blindGrabParamBuf);
+            emit result(res);
+            _blindGrabParamBuf.clear();
+            _blindGrabBlockIdx = -1;
+        }
+        else
+        {
+        switch (startAddr) {
         case REG_ADDR::STATUS_REG:
         {
             quint16 val = unit.value(0);
@@ -343,7 +385,14 @@ void net_Modbus::reply_ReadHoldingRegister()
             emit result(res);
             break;
         }
-        case REG_ADDR::BLINDGRAB_PARAM_REG:
+        case REG_ADDR::BLINDGRAB_STATUS_REG:
+        {
+            quint16 val = unit.value(0);
+            res.setValue(NET_RESULTS::NET_RES_BLINDGRAB_STATUS, val);
+            emit result(res);
+            break;
+        }
+        case REG_ADDR::BLINDGRAB_PRODUCT_TYPE_REG:
         {
             QByteArray arr;
             for(uint16_t i = 0; i < unit.valueCount(); i++)
@@ -351,23 +400,28 @@ void net_Modbus::reply_ReadHoldingRegister()
                 arr.append((unit.value(i) & 0xFF00) >> 8);
                 arr.append(unit.value(i) & 0xFF);
             }
-            res.setValue(NET_RESULTS::NET_RES_READ_FEED_MSG, arr);
+            res.setValue(NET_RESULTS::NET_RES_BLINDGRAB_PRODUCT_TYPE, arr);
             emit result(res);
             break;
         }
         default:
             break;
         }
+        }
     }
     else if (reply->error() == QModbusDevice::ProtocolError)
     {
         SP_LOG_ERROR(tr("Read holding response error: %1 (Mobus exception: 0x%2)").arg(reply->errorString()).arg(reply->rawResult().exceptionCode(), -1, 16));
+        _blindGrabBlockIdx = -1;
+        _blindGrabParamBuf.clear();
         res.setValue(NET_RES_READ_TIMEOUT,_lastRegAddr);
         emit result(res);
     }
     else
     {
         SP_LOG_ERROR(tr("Read holding response error: %1 (code: 0x%2)").arg(reply->errorString()).arg(reply->error(), -1, 16));
+        _blindGrabBlockIdx = -1;
+        _blindGrabParamBuf.clear();
         res.setValue(NET_RES_READ_TIMEOUT,_lastRegAddr);
         emit result(res);
     }
@@ -406,12 +460,16 @@ void net_Modbus::writeHoldingRegister(int startAddress,QByteArray & data_)
                 {
                     SP_LOG_ERROR(tr("Write holding response error: %1 (Mobus exception: 0x%2)").arg(reply->errorString()).arg(reply->rawResult().exceptionCode(), -1, 16));
                     res.setValue(NET_RES_WRITE_TIMEOUT,_lastRegAddr);
+                    _blindGrabWriteBlockIdx = -1;
+                    _blindGrabWriteBuf.clear();
                     emit result(res);
                 }
                 else if (reply->error() != QModbusDevice::NoError)
                 {
                     SP_LOG_ERROR(tr("Write holding response error: %1 (code: 0x%2)").arg(reply->errorString()).arg(reply->error(), -1, 16));
                     res.setValue(NET_RES_WRITE_TIMEOUT,_lastRegAddr);
+                    _blindGrabWriteBlockIdx = -1;
+                    _blindGrabWriteBuf.clear();
                     emit result(res);
                 }
                 else
@@ -425,6 +483,32 @@ void net_Modbus::writeHoldingRegister(int startAddress,QByteArray & data_)
                         res.setValue(NET_RESULTS::NET_RES_CMD,val);
                     else if(_lastRegAddr == HEARTBEAT_REG)
                         res.setValue(NET_RESULTS::NET_RES_HEARTBEAT,val);
+
+                    // Chain block-by-block blindgrab param writes
+                    if (_blindGrabWriteBlockIdx >= 0) {
+                        // Advance offset past current record
+                        int offset = 0;
+                        for (int b = 0; b <= _blindGrabWriteBlockIdx && offset + 4 <= _blindGrabWriteBuf.size(); b++) {
+                            uint16_t len = (static_cast<uint8_t>(_blindGrabWriteBuf[offset + 2]) << 8) |
+                                            static_cast<uint8_t>(_blindGrabWriteBuf[offset + 3]);
+                            offset += 4 + len;
+                        }
+                        _blindGrabWriteBlockIdx++;
+                        if (offset + 4 <= _blindGrabWriteBuf.size()) {
+                            uint16_t nextAddr = (static_cast<uint8_t>(_blindGrabWriteBuf[offset]) << 8) |
+                                                 static_cast<uint8_t>(_blindGrabWriteBuf[offset + 1]);
+                            uint16_t nextLen  = (static_cast<uint8_t>(_blindGrabWriteBuf[offset + 2]) << 8) |
+                                                 static_cast<uint8_t>(_blindGrabWriteBuf[offset + 3]);
+                            QByteArray blockData = _blindGrabWriteBuf.mid(offset + 4, nextLen);
+                            reply->deleteLater();
+                            writeHoldingRegister(nextAddr, blockData);
+                            return;
+                        }
+                        // All blocks written
+                        _blindGrabWriteBlockIdx = -1;
+                        _blindGrabWriteBuf.clear();
+                    }
+
                     emit result(res);
                 }
                 reply->deleteLater();
@@ -435,15 +519,21 @@ void net_Modbus::writeHoldingRegister(int startAddress,QByteArray & data_)
         else
         {
             // broadcast replies return immediately
-            SP_LOG_WARN("writet holding reg reply fail");
+            SP_LOG_WARN("Write holding reg reply fail");
+            net_result res;
+            res.setValue(NET_RES_WRITE_TIMEOUT, _lastRegAddr);
+            emit result(res);
             reply->deleteLater();
-            emit connectState(false);
+            handleNextData(false);
         }
     }
     else
     {
-        emit connectState(false);
         SP_LOG_ERROR((tr("Write holding reg error: ") + _modbusDevice->errorString()));
+        net_result res;
+        res.setValue(NET_RES_WRITE_TIMEOUT, _lastRegAddr);
+        emit result(res);
+        handleNextData(false);
     }
 
 }
@@ -748,7 +838,18 @@ void net_Modbus::execute(const net_parameter & p)
             _lastAction = p.action();
             QByteArray data;
             p.getValue(NET_PARAS::BLINDGRAB_DATA, data);
-            writeHoldingRegister(BLINDGRAB_PARAM_REG, data);
+            // Parse TLV block data and write block by block
+            _blindGrabWriteBuf = data;
+            _blindGrabWriteBlockIdx = 0;
+            // Write first block from TLV
+            if (_blindGrabWriteBuf.size() >= 4) {
+                uint16_t addr = (static_cast<uint8_t>(_blindGrabWriteBuf[0]) << 8) |
+                                 static_cast<uint8_t>(_blindGrabWriteBuf[1]);
+                uint16_t len  = (static_cast<uint8_t>(_blindGrabWriteBuf[2]) << 8) |
+                                 static_cast<uint8_t>(_blindGrabWriteBuf[3]);
+                QByteArray blockData = _blindGrabWriteBuf.mid(4, len);
+                writeHoldingRegister(addr, blockData);
+            }
             if(caller_key != DIRECT_EXEC)
                 _netList.append(p);
             SP_LOG_INFO("写盲抓参数");
@@ -772,7 +873,47 @@ void net_Modbus::execute(const net_parameter & p)
         if(_netList.isEmpty() || caller_key == DIRECT_EXEC)
         {
             _lastAction = p.action();
-            readHoldingRegister(BLINDGRAB_PARAM_REG, 4);
+            // Read register blocks per TLV layout, starting with block 0
+            _blindGrabParamBuf.clear();
+            _blindGrabBlockIdx = 0;
+            readHoldingRegister(BLINDGRAB_REG_BLOCKS[0].addr,
+                                BLINDGRAB_REG_BLOCKS[0].regCount);
+            if(caller_key != DIRECT_EXEC)
+                _netList.append(p);
+        }
+        else
+            _netList.append(p);
+        break;
+    case NET_ACTIONS::READ_BLINDGRAB_PRODUCT_TYPE:
+        if(_netList.isEmpty() || caller_key == DIRECT_EXEC)
+        {
+            _lastAction = p.action();
+            readHoldingRegister(BLINDGRAB_PRODUCT_TYPE_REG, 8);
+            if(caller_key != DIRECT_EXEC)
+                _netList.append(p);
+        }
+        else
+            _netList.append(p);
+        break;
+    case NET_ACTIONS::WRITE_BLINDGRAB_PRODUCT_TYPE:
+        if(_netList.isEmpty() || caller_key == DIRECT_EXEC)
+        {
+            _lastAction = p.action();
+            QByteArray data;
+            p.getValue(NET_PARAS::BLINDGRAB_DATA, data);
+            writeHoldingRegister(BLINDGRAB_PRODUCT_TYPE_REG, data);
+            if(caller_key != DIRECT_EXEC)
+                _netList.append(p);
+            SP_LOG_INFO("写盲抓产品类型");
+        }
+        else
+            _netList.append(p);
+        break;
+    case NET_ACTIONS::READ_BLINDGRAB_STATUS:
+        if(_netList.isEmpty() || caller_key == DIRECT_EXEC)
+        {
+            _lastAction = p.action();
+            readHoldingRegister(BLINDGRAB_STATUS_REG, 1);
             if(caller_key != DIRECT_EXEC)
                 _netList.append(p);
         }
@@ -787,7 +928,7 @@ void net_Modbus::execute(const net_parameter & p)
 void net_Modbus::handleNextData(bool isSuccess_)
 {
     //handle next modbus data
-    if(isSuccess_ && !_netList.isEmpty())
+    if(!_netList.isEmpty())
         _netList.removeFirst();
     if(!_netList.isEmpty())
     {
@@ -809,7 +950,10 @@ bool net_Modbus::modbus_read_coils(quint16 readStartAddr, quint16 readNum)
     if (nullptr == reply)
     {
         SP_LOG_WARN("发送读线圈失败: " + _modbusDevice->errorString());
-        emit connectState(false);
+        net_result res;
+        res.setValue(NET_RES_READ_TIMEOUT, _lastRegAddr);
+        emit result(res);
+        handleNextData(false);
     }
     else
     {
@@ -820,9 +964,11 @@ bool net_Modbus::modbus_read_coils(quint16 readStartAddr, quint16 readNum)
         else
         {
             SP_LOG_WARN("read coil reply error...");
-            //broadcast replies return immediately
+            net_result res;
+            res.setValue(NET_RES_READ_TIMEOUT, _lastRegAddr);
+            emit result(res);
             delete reply;
-            emit connectState(false);
+            handleNextData(false);
         }
     }
 }
@@ -934,17 +1080,20 @@ bool net_Modbus::modbus_write_coils(quint16 writeStartAddr, quint16 writeNum, QL
         {
             // broadcast replies return immediately
             SP_LOG_WARN("net writet coil reply error");
+            net_result res;
+            res.setValue(NET_RES_WRITE_TIMEOUT, _lastRegAddr);
+            emit result(res);
             reply->deleteLater();
-            //handle next modbus data
-            //handleNextData();
-            emit connectState(false);
+            handleNextData(false);
         }
     }
     else
     {
-        emit connectState(false);
         SP_LOG_ERROR((tr("Write coil error: ") + _modbusDevice->errorString()));
-        //handleNextData();
+        net_result res;
+        res.setValue(NET_RES_WRITE_TIMEOUT, _lastRegAddr);
+        emit result(res);
+        handleNextData(false);
     }
     return true;
 }
