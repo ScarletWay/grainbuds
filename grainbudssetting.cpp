@@ -486,7 +486,64 @@ int GrainBudsSetting::defaultAlgoLvl()
     return _settings->value("defaultAlgoLvl",0).toInt();
 }
 
+double GrainBudsSetting::expStep()
+{
+    return getSetting("Camera","expStep").toDouble();
+}
 
+double GrainBudsSetting::gainStep()
+{
+    return getSetting("Camera","gainStep").toDouble();
+}
 
+double GrainBudsSetting::frontTargetLight()
+{
+    return getSetting("Camera","frontTargetLight").toDouble();
+}
 
+double GrainBudsSetting::backTargetLight()
+{
+    return getSetting("Camera","backTargetLight").toDouble();
+}
 
+double GrainBudsSetting::lightTolerance()
+{
+    return getSetting("Camera","lightTolerance").toDouble();
+}
+
+double GrainBudsSetting::lightTuneTolerance()
+{
+    return getSetting("Camera","lightTuneTolerance").toDouble();
+}
+
+double GrainBudsSetting::maxSoftGain()
+{
+    return getSetting("Camera","maxSoftGain").toDouble();
+}
+
+int GrainBudsSetting::maxSearchCount()
+{
+    return getSetting("Camera","maxSearchCount").toInt();
+}
+
+double GrainBudsSetting::frontSoftGain()
+{
+    return _settings->value("frontSoftGain",1.0).toDouble();
+}
+
+void GrainBudsSetting::setFrontSoftGain(double v_)
+{
+    _settings->setValue("frontSoftGain", v_);
+    _settings->sync();
+}
+
+double GrainBudsSetting::backSoftGain()
+{
+    return _settings->value("backSoftGain",1.0).toDouble();
+}
+
+void GrainBudsSetting::setBackSoftGain(double v_)
+{
+    _settings->setValue("backSoftGain", v_);
+    _settings->sync();
+}

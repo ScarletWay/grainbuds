@@ -82,6 +82,49 @@ enum APP_ALARM_TYPE
     LIGHT_ERR = 247,
 };
 
+// Auto-exposure state machine phases
+enum AutoExpPhase
+{
+    AE_IDLE = 0,
+    AE_COARSE_FRONT,    // Coarse search with front (AC) light
+    AE_COARSE_BACK,     // Coarse search with back (AM) light
+    AE_FINE_TUNE,       // Fine-tune exposure on standard side
+    AE_MEASURE_FRONT,   // Measure front light with final params
+    AE_MEASURE_BACK,    // Measure back light with final params
+};
+
+struct AutoExpState
+{
+    AutoExpPhase phase = AE_IDLE;
+    // Coarse search state
+    double searchExp = 0;
+    double searchGain = 0;
+    int searchCount = 0;
+    bool needSetCamera = true;  // Need to set camera before next read
+    // Found parameters
+    double frontExp = 0, frontGain = 0;
+    double backExp = 0, backGain = 0;
+    bool frontFound = false, backFound = false;
+    // Standard side selection
+    bool standardIsFront = true;
+    // Fine-tune state
+    int fineTuneIter = 0;
+    double fineTuneExp = 0;
+    double fineTuneGain = 0;
+    double fineTuneTarget = 0;
+    // Final results
+    double resultExp = 0;
+    double resultGain = 0;
+    // Measurement results
+    double frontActualLight = 0;
+    double backActualLight = 0;
+    // Soft gain results
+    double frontSoftGain = 1.0;
+    double backSoftGain = 1.0;
+
+    void reset() { *this = AutoExpState(); }
+};
+
 #define Err_Result (0xffffffff)
 #define Result_cnt   20
 #define Img_width    1280
@@ -182,6 +225,11 @@ private:
     GX_STATUS resetCamera();
     GX_STATUS matchCamera();
     bool setExpCamera(ALGO_TYPE t_, cv::Mat& mat);
+    bool handleCoarseSearch(cv::Mat& mat, double targetLight);
+    void handleFineTune(cv::Mat& mat);
+    void handleMeasure(cv::Mat& mat);
+    void switchToPhase(AutoExpPhase nextPhase);
+    void autoExpFail(const QString& reason);
     float calcLightInternal(cv::Mat img);
     static void GX_STDC OnFrameCallbackFun(GX_FRAME_CALLBACK_PARAM* pFrame);
     static void GX_STDC OnDeviceOfflineCallbackFun(void* pUserParam);
@@ -294,8 +342,7 @@ private:
     QTimer * _softTrigTimer = nullptr;
     QTimer * _callAlgoTimer = nullptr;
     bool _algoInitSuccess = false;
-    ALGO_TYPE _adjustType = ALGO_TYPE::DEFAULT;
-    bool _firstAdjust = false;
+    AutoExpState _aeState;
     int _sendTrigCnt = 0;
     CameraSource _cameraSource;
 };

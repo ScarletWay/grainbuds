@@ -17,7 +17,7 @@
 #include <libgen.h>
 
 // 26.3.19 first release version
-#define CURRENTVERSION "26.3.19"
+#define CURRENTVERSION "26.04.14"
 char * VERSION;
 
 int logLvl = 0; // 0 means no log

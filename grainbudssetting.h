@@ -227,6 +227,37 @@ public:
     double amMinBri();
 #define SP_GRAINBUDS_AM_MIN_BRI (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.amMinBri())
 
+    // Auto-exposure parameters
+    double expStep();
+#define SP_GRAINBUDS_EXP_STEP (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.expStep())
+
+    double gainStep();
+#define SP_GRAINBUDS_GAIN_STEP (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.gainStep())
+
+    double frontTargetLight();
+#define SP_GRAINBUDS_FRONT_TARGET_LIGHT (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.frontTargetLight())
+
+    double backTargetLight();
+#define SP_GRAINBUDS_BACK_TARGET_LIGHT (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.backTargetLight())
+
+    double lightTolerance();
+#define SP_GRAINBUDS_LIGHT_TOLERANCE (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.lightTolerance())
+
+    double lightTuneTolerance();
+#define SP_GRAINBUDS_LIGHT_TUNE_TOLERANCE (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.lightTuneTolerance())
+
+    double maxSoftGain();
+#define SP_GRAINBUDS_MAX_SOFT_GAIN (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.maxSoftGain())
+
+    int maxSearchCount();
+#define SP_GRAINBUDS_MAX_SEARCH_COUNT (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.maxSearchCount())
+
+    double frontSoftGain(); void setFrontSoftGain(double);
+#define SP_GRAINBUDS_FRONT_SOFT_GAIN (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.frontSoftGain())
+
+    double backSoftGain(); void setBackSoftGain(double);
+#define SP_GRAINBUDS_BACK_SOFT_GAIN (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.backSoftGain())
+
     void settingReset();
 
 private:

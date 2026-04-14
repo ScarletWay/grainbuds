@@ -567,27 +567,7 @@ void ChainController::handleNewImage(GX_FRAME_CALLBACK_PARAM& pframe)
         else
             tmp.copyTo(mat);
 
-        if(_adjustType == ALGO_TYPE::AM)
-        {
-            setExpCamera(AM, mat);
-        }
-        else
-        {
-            float bri = calcLightInternal(mat);
-            SP_LOG_INFO("adjust ac light is:" + QString::number(bri));
-            if(bri < 240)
-            {
-                handleSetExpFinish(AC, true);
-                SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setFrontCoef(SP_GRAINBUDS_STAND_AC_BRI / bri);
-            }
-            else
-            {
-                handleSetExpFinish(AC, false);
-                SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setBackCoef(SP_GRAINBUDS_BACK_COEF * bri / SP_GRAINBUDS_STAND_AC_BRI);
-            }
-            setTriggerHW();
-            SP_LOG_INFO("曝光设置完成");
-        }
+        setExpCamera(AM, mat);
         return;
     }
     //copy image
@@ -832,8 +812,13 @@ void ChainController::handleNetwork(const net_result & r_)
     }
     else if(r_.hasContent(NET_RESULTS::NET_RES_OPEN_AC_LIGHT))
     {
-        _adjustType = ALGO_TYPE::AC;
-        singleTrigger();
+        if(_setExpMode)
+            singleTrigger();
+    }
+    else if(r_.hasContent(NET_RESULTS::NET_RES_OPEN_AM_LIGHT))
+    {
+        if(_setExpMode)
+            singleTrigger();
     }
     else
     {
@@ -995,60 +980,20 @@ void ChainController::handleTrigCntCalc()
 
 void ChainController::handleSetExpFinish(ALGO_TYPE type_,bool v_)
 {
-    if(type_ == ALGO_TYPE::AM)
+    // This is now only used for legacy compatibility.
+    // The new auto-exposure state machine handles its own transitions.
+    if(!v_)
     {
-        //关闭背光
-        net_parameter netp(NET_ACTIONS::CLOSE_AM_LIGHT, CALLER::PROC_CTL);
-        emit executeModbusDate(netp);
-        if(v_)
-        {
-            net_parameter netp(NET_ACTIONS::OPEN_AC_LIGHT, CALLER::PROC_CTL);
-            emit executeModbusDate(netp);
-            SP_LOG_WARN("set am success");
-        }
-        else
-        {
-            //自动曝光设置失败
-            QByteArray data;
-            data.append(QChar(0));
-            data.append(1);
-            data.append(1);
-            net_parameter netp1(NET_ACTIONS::SET_EXP_MODE_STAT, CALLER::PROC_CTL);
-            netp1.setValue(NET_PARAS::EXP_MODE_STAT,data);
-            emit executeModbusDate(netp1);
-            SP_LOG_INFO("关闭设置模式");
-            _setExpMode = false;
-            SP_LOG_WARN("set am failed");
-        }
-
-    }
-    else
-    {
-        //关闭正光
-        net_parameter netp(NET_ACTIONS::CLOSE_AC_LIGHT, CALLER::PROC_CTL);
-        emit executeModbusDate(netp);
-        //发送校验结果
         QByteArray data;
         data.append(QChar(0));
-        if(v_)
-        {
-            SP_LOG_WARN("set ac success");
-            data.append(QChar(0));
-            data.append(1);
-            net_parameter netp1(NET_ACTIONS::SET_EXP_MODE_STAT, CALLER::PROC_CTL);
-            netp1.setValue(NET_PARAS::EXP_MODE_STAT,data);
-            emit executeModbusDate(netp1);
-            SP_LOG_INFO("关闭设置模式");
-            _setExpMode = false;
-        }
-        else
-        {
-            //            data.append(1);
-            //            data.append(1);
-            SP_LOG_WARN("set ac failed");
-            startAdjustMode();
-        }
-
+        data.append(1);
+        data.append(1);
+        net_parameter netp1(NET_ACTIONS::SET_EXP_MODE_STAT, CALLER::PROC_CTL);
+        netp1.setValue(NET_PARAS::EXP_MODE_STAT,data);
+        emit executeModbusDate(netp1);
+        SP_LOG_INFO("关闭设置模式");
+        _setExpMode = false;
+        _aeState.reset();
     }
 }
 
@@ -1071,9 +1016,7 @@ void ChainController::startAdjustMode()
 {
     SP_LOG_INFO("进入设置模式");
     _setExpMode = true;
-    //打开背光
-    net_parameter netp(NET_ACTIONS::OPEN_AM_LIGHT, CALLER::PROC_CTL);
-    emit executeModbusDate(netp);
+    _aeState.reset();
     //自动曝光状态为：设置中
     QByteArray data;
     data.append(1);
@@ -1082,10 +1025,8 @@ void ChainController::startAdjustMode()
     net_parameter netp1(NET_ACTIONS::SET_EXP_MODE_STAT, CALLER::PROC_CTL);
     netp1.setValue(NET_PARAS::EXP_MODE_STAT,data);
     emit executeModbusDate(netp1);
-    //调整曝光
-    _adjustType = ALGO_TYPE::AM;
-    _firstAdjust = true;
-    singleTrigger();
+    //① 开始粗搜索正光
+    switchToPhase(AE_COARSE_FRONT);
 }
 
 // --- Camera functions (moved from MainWindow) ---
@@ -1532,178 +1473,429 @@ void ChainController::handleTestAlgoTimer()
     }
 }
 
+void ChainController::autoExpFail(const QString& reason)
+{
+    SP_LOG_WARN("自动曝光失败: " + reason);
+    _aeState.reset();
+    _setExpMode = false;
+    // Report failure status to PLC
+    QByteArray data;
+    data.append(QChar(0));
+    data.append(1);
+    data.append(1);
+    net_parameter netp(NET_ACTIONS::SET_EXP_MODE_STAT, CALLER::PROC_CTL);
+    netp.setValue(NET_PARAS::EXP_MODE_STAT, data);
+    emit executeModbusDate(netp);
+}
+
+void ChainController::switchToPhase(AutoExpPhase nextPhase)
+{
+    _aeState.phase = nextPhase;
+    switch(nextPhase)
+    {
+    case AE_COARSE_FRONT:
+    {
+        SP_LOG_INFO("自动曝光: 开始粗搜索正光");
+        _aeState.searchExp = SP_GRAINBUDS_AM_MIN_EXP;
+        _aeState.searchGain = SP_GRAINBUDS_AM_GAIN;
+        _aeState.searchCount = 0;
+        _aeState.needSetCamera = true;
+        // Open front (AC) light, close back (AM) light
+        net_parameter netp_close(NET_ACTIONS::CLOSE_AM_LIGHT, CALLER::PROC_CTL);
+        emit executeModbusDate(netp_close);
+        net_parameter netp_open(NET_ACTIONS::OPEN_AC_LIGHT, CALLER::PROC_CTL);
+        emit executeModbusDate(netp_open);
+        // Trigger will come from OPEN_AC_LIGHT response
+        break;
+    }
+    case AE_COARSE_BACK:
+    {
+        SP_LOG_INFO("自动曝光: 开始粗搜索背光");
+        _aeState.searchExp = SP_GRAINBUDS_AM_MIN_EXP;
+        _aeState.searchGain = SP_GRAINBUDS_AM_GAIN;
+        _aeState.searchCount = 0;
+        _aeState.needSetCamera = true;
+        // Open back (AM) light, close front (AC) light
+        net_parameter netp_close(NET_ACTIONS::CLOSE_AC_LIGHT, CALLER::PROC_CTL);
+        emit executeModbusDate(netp_close);
+        net_parameter netp_open(NET_ACTIONS::OPEN_AM_LIGHT, CALLER::PROC_CTL);
+        emit executeModbusDate(netp_open);
+        // Trigger will come from OPEN_AM_LIGHT response
+        break;
+    }
+    case AE_FINE_TUNE:
+    {
+        // Determine standard side and set up fine-tune
+        bool frontLower = false;
+        if(_aeState.frontGain < _aeState.backGain)
+            frontLower = true;
+        else if(_aeState.frontGain == _aeState.backGain)
+            frontLower = (_aeState.frontExp <= _aeState.backExp);
+
+        _aeState.standardIsFront = frontLower;
+        if(frontLower)
+        {
+            _aeState.fineTuneExp = _aeState.frontExp;
+            _aeState.fineTuneGain = _aeState.frontGain;
+            _aeState.fineTuneTarget = SP_GRAINBUDS_FRONT_TARGET_LIGHT;
+            SP_LOG_INFO("自动曝光: 标准侧=正光, 开始精调");
+        }
+        else
+        {
+            _aeState.fineTuneExp = _aeState.backExp;
+            _aeState.fineTuneGain = _aeState.backGain;
+            _aeState.fineTuneTarget = SP_GRAINBUDS_BACK_TARGET_LIGHT;
+            SP_LOG_INFO("自动曝光: 标准侧=背光, 开始精调");
+        }
+        _aeState.fineTuneIter = 0;
+        _aeState.needSetCamera = true;
+
+        // Ensure standard side light is on
+        if(frontLower)
+        {
+            net_parameter netp_close(NET_ACTIONS::CLOSE_AM_LIGHT, CALLER::PROC_CTL);
+            emit executeModbusDate(netp_close);
+            net_parameter netp_open(NET_ACTIONS::OPEN_AC_LIGHT, CALLER::PROC_CTL);
+            emit executeModbusDate(netp_open);
+        }
+        else
+        {
+            net_parameter netp_close(NET_ACTIONS::CLOSE_AC_LIGHT, CALLER::PROC_CTL);
+            emit executeModbusDate(netp_close);
+            net_parameter netp_open(NET_ACTIONS::OPEN_AM_LIGHT, CALLER::PROC_CTL);
+            emit executeModbusDate(netp_open);
+        }
+        break;
+    }
+    case AE_MEASURE_FRONT:
+    {
+        SP_LOG_INFO("自动曝光: 测量正光亮度");
+        _aeState.needSetCamera = true;
+        net_parameter netp_close(NET_ACTIONS::CLOSE_AM_LIGHT, CALLER::PROC_CTL);
+        emit executeModbusDate(netp_close);
+        net_parameter netp_open(NET_ACTIONS::OPEN_AC_LIGHT, CALLER::PROC_CTL);
+        emit executeModbusDate(netp_open);
+        break;
+    }
+    case AE_MEASURE_BACK:
+    {
+        SP_LOG_INFO("自动曝光: 测量背光亮度");
+        _aeState.needSetCamera = true;
+        net_parameter netp_close(NET_ACTIONS::CLOSE_AC_LIGHT, CALLER::PROC_CTL);
+        emit executeModbusDate(netp_close);
+        net_parameter netp_open(NET_ACTIONS::OPEN_AM_LIGHT, CALLER::PROC_CTL);
+        emit executeModbusDate(netp_open);
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+bool ChainController::handleCoarseSearch(cv::Mat& mat, double targetLight)
+{
+    GX_STATUS status;
+
+    // On first call or after advancing, set camera params before measuring
+    if(_aeState.needSetCamera)
+    {
+        status = GXSetFloat(_hDevice[0], GX_FLOAT_EXPOSURE_TIME, _aeState.searchExp);
+        if(status != GX_STATUS_SUCCESS)
+        {
+            autoExpFail("设置曝光失败");
+            return true;
+        }
+        status = GXSetFloat(_hDevice[0], GX_FLOAT_GAIN, _aeState.searchGain);
+        if(status != GX_STATUS_SUCCESS)
+        {
+            autoExpFail("设置增益失败");
+            return true;
+        }
+        _aeState.needSetCamera = false;
+        singleTrigger();
+        return false;
+    }
+
+    // Measure brightness from current frame
+    float bri = calcLightInternal(mat);
+    SP_LOG_INFO(QString("粗搜索: gain=%0, exp=%1, bri=%2, target=%3")
+        .arg(_aeState.searchGain).arg(_aeState.searchExp).arg(bri).arg(targetLight));
+
+    if(bri <= 0)
+    {
+        autoExpFail("亮度获取异常(<=0)");
+        return true;
+    }
+
+    // Check if within tolerance
+    if(fabs(bri - targetLight) <= SP_GRAINBUDS_LIGHT_TOLERANCE)
+    {
+        // Found!
+        return true; // Caller handles recording the result
+    }
+
+    // Advance to next (exposure, gain) combination
+    _aeState.searchExp += SP_GRAINBUDS_EXP_STEP;
+    _aeState.searchCount++;
+
+    if(_aeState.searchExp > SP_GRAINBUDS_AM_MAX_EXP)
+    {
+        _aeState.searchExp = SP_GRAINBUDS_AM_MIN_EXP;
+        _aeState.searchGain += SP_GRAINBUDS_GAIN_STEP;
+    }
+
+    if(_aeState.searchCount >= SP_GRAINBUDS_MAX_SEARCH_COUNT)
+    {
+        autoExpFail("粗搜索超过最大搜索次数");
+        return true;
+    }
+
+    // Set camera for next trial and trigger
+    status = GXSetFloat(_hDevice[0], GX_FLOAT_EXPOSURE_TIME, _aeState.searchExp);
+    if(status != GX_STATUS_SUCCESS)
+    {
+        autoExpFail("设置曝光失败");
+        return true;
+    }
+    status = GXSetFloat(_hDevice[0], GX_FLOAT_GAIN, _aeState.searchGain);
+    if(status != GX_STATUS_SUCCESS)
+    {
+        autoExpFail("设置增益失败");
+        return true;
+    }
+    singleTrigger();
+    return false;
+}
+
+void ChainController::handleFineTune(cv::Mat& mat)
+{
+    GX_STATUS status;
+
+    if(_aeState.needSetCamera)
+    {
+        status = GXSetFloat(_hDevice[0], GX_FLOAT_EXPOSURE_TIME, _aeState.fineTuneExp);
+        if(status != GX_STATUS_SUCCESS)
+        {
+            autoExpFail("精调设置曝光失败");
+            return;
+        }
+        status = GXSetFloat(_hDevice[0], GX_FLOAT_GAIN, _aeState.fineTuneGain);
+        if(status != GX_STATUS_SUCCESS)
+        {
+            autoExpFail("精调设置增益失败");
+            return;
+        }
+        _aeState.needSetCamera = false;
+        singleTrigger();
+        return;
+    }
+
+    float bri = calcLightInternal(mat);
+    SP_LOG_INFO(QString("精调: iter=%0, exp=%1, gain=%2, bri=%3, target=%4")
+        .arg(_aeState.fineTuneIter).arg(_aeState.fineTuneExp)
+        .arg(_aeState.fineTuneGain).arg(bri).arg(_aeState.fineTuneTarget));
+
+    if(bri <= 0)
+    {
+        autoExpFail("精调亮度获取异常(<=0)");
+        return;
+    }
+
+    if(fabs(bri - _aeState.fineTuneTarget) <= SP_GRAINBUDS_LIGHT_TUNE_TOLERANCE)
+    {
+        // Converged - save final results
+        _aeState.resultExp = _aeState.fineTuneExp;
+        _aeState.resultGain = _aeState.fineTuneGain;
+        SP_LOG_INFO(QString("精调收敛: exp=%0, gain=%1")
+            .arg(_aeState.resultExp).arg(_aeState.resultGain));
+        // Move to measurement phase
+        switchToPhase(AE_MEASURE_FRONT);
+        return;
+    }
+
+    _aeState.fineTuneIter++;
+    if(_aeState.fineTuneIter >= 20)
+    {
+        autoExpFail("曝光精调未收敛(超过20次迭代)");
+        return;
+    }
+
+    // Adjust: exposure = exposure * (target / actual)
+    _aeState.fineTuneExp = _aeState.fineTuneExp * (_aeState.fineTuneTarget / bri);
+
+    // Set camera with new exposure and trigger
+    GX_STATUS st = GXSetFloat(_hDevice[0], GX_FLOAT_EXPOSURE_TIME, _aeState.fineTuneExp);
+    if(st != GX_STATUS_SUCCESS)
+    {
+        autoExpFail("精调设置曝光失败");
+        return;
+    }
+    singleTrigger();
+}
+
+void ChainController::handleMeasure(cv::Mat& mat)
+{
+    GX_STATUS status;
+
+    if(_aeState.needSetCamera)
+    {
+        status = GXSetFloat(_hDevice[0], GX_FLOAT_EXPOSURE_TIME, _aeState.resultExp);
+        if(status != GX_STATUS_SUCCESS)
+        {
+            autoExpFail("测量阶段设置曝光失败");
+            return;
+        }
+        status = GXSetFloat(_hDevice[0], GX_FLOAT_GAIN, _aeState.resultGain);
+        if(status != GX_STATUS_SUCCESS)
+        {
+            autoExpFail("测量阶段设置增益失败");
+            return;
+        }
+        _aeState.needSetCamera = false;
+        singleTrigger();
+        return;
+    }
+
+    float bri = calcLightInternal(mat);
+
+    if(_aeState.phase == AE_MEASURE_FRONT)
+    {
+        SP_LOG_INFO(QString("测量正光亮度: %0").arg(bri));
+        if(bri <= 0)
+        {
+            autoExpFail("正光亮度获取异常");
+            return;
+        }
+        _aeState.frontActualLight = bri;
+        switchToPhase(AE_MEASURE_BACK);
+    }
+    else // AE_MEASURE_BACK
+    {
+        SP_LOG_INFO(QString("测量背光亮度: %0").arg(bri));
+        if(bri <= 0)
+        {
+            autoExpFail("背光亮度获取异常");
+            return;
+        }
+        _aeState.backActualLight = bri;
+
+        // ⑥ Calculate soft gains
+        if(_aeState.standardIsFront)
+        {
+            _aeState.frontSoftGain = 1.0;
+            _aeState.backSoftGain = SP_GRAINBUDS_BACK_TARGET_LIGHT / _aeState.backActualLight;
+        }
+        else
+        {
+            _aeState.backSoftGain = 1.0;
+            _aeState.frontSoftGain = SP_GRAINBUDS_FRONT_TARGET_LIGHT / _aeState.frontActualLight;
+        }
+
+        // Validate final exposure range
+        double minAllowed = SP_GRAINBUDS_AM_MIN_EXP - 20;
+        double maxAllowed = SP_GRAINBUDS_AM_MAX_EXP + 20;
+        if(_aeState.resultExp < minAllowed || _aeState.resultExp > maxAllowed)
+        {
+            autoExpFail(QString("最终曝光(%0)超出允许范围[%1, %2]")
+                .arg(_aeState.resultExp).arg(minAllowed).arg(maxAllowed));
+            return;
+        }
+
+        // Validate soft gains
+        if(_aeState.frontSoftGain > SP_GRAINBUDS_MAX_SOFT_GAIN)
+        {
+            autoExpFail(QString("正光软增益(%0)超出最大值(%1)")
+                .arg(_aeState.frontSoftGain).arg(SP_GRAINBUDS_MAX_SOFT_GAIN));
+            return;
+        }
+        if(_aeState.backSoftGain > SP_GRAINBUDS_MAX_SOFT_GAIN)
+        {
+            autoExpFail(QString("背光软增益(%0)超出最大值(%1)")
+                .arg(_aeState.backSoftGain).arg(SP_GRAINBUDS_MAX_SOFT_GAIN));
+            return;
+        }
+
+        // Success - save results
+        SP_LOG_INFO(QString("自动曝光完成: exp=%0, gain=%1, frontSoftGain=%2, backSoftGain=%3")
+            .arg(_aeState.resultExp).arg(_aeState.resultGain)
+            .arg(_aeState.frontSoftGain).arg(_aeState.backSoftGain));
+
+        SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setAmExp(_aeState.resultExp);
+        SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setAmGain(_aeState.resultGain);
+        SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setFrontSoftGain(_aeState.frontSoftGain);
+        SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setBackSoftGain(_aeState.backSoftGain);
+
+        // Close back light
+        net_parameter netp_close(NET_ACTIONS::CLOSE_AM_LIGHT, CALLER::PROC_CTL);
+        emit executeModbusDate(netp_close);
+
+        // Report success
+        _aeState.reset();
+        _setExpMode = false;
+        QByteArray data;
+        data.append(QChar(0));
+        data.append(QChar(0));
+        data.append(1);
+        net_parameter netp(NET_ACTIONS::SET_EXP_MODE_STAT, CALLER::PROC_CTL);
+        netp.setValue(NET_PARAS::EXP_MODE_STAT, data);
+        emit executeModbusDate(netp);
+        setTriggerHW();
+        SP_LOG_INFO("自动曝光设置完成");
+    }
+}
+
 bool ChainController::setExpCamera(ALGO_TYPE t_, cv::Mat& mat)
 {
-    bool finish = false;
-    GX_STATUS status = GX_STATUS_ERROR;
-    double exp = -1, gain = -1;
-    double _curExp = -1, _curGain = -1;
-
-    // Read current exposure/gain from settings as starting point
-    // (these are tracked locally during adjustment)
-    static double s_curExp = -1;
-    static double s_curGain = -1;
-    static bool s_firstAdjust = true;
-
-    if(_firstAdjust)
+    switch(_aeState.phase)
     {
-        s_firstAdjust = true;
-        _firstAdjust = false;
-    }
-
-    if(s_firstAdjust)
+    case AE_COARSE_FRONT:
     {
-        status = GXGetFloat(_hDevice[0], GX_FLOAT_GAIN, &gain);
-        if(status != GX_STATUS_SUCCESS)
+        bool done = handleCoarseSearch(mat, SP_GRAINBUDS_FRONT_TARGET_LIGHT);
+        if(done && _setExpMode) // found (not failed)
         {
-            SP_LOG_WARN("获取增益失败");
-            singleTrigger();
-            return false;
+            float bri = calcLightInternal(mat);
+            if(fabs(bri - SP_GRAINBUDS_FRONT_TARGET_LIGHT) <= SP_GRAINBUDS_LIGHT_TOLERANCE)
+            {
+                _aeState.frontExp = _aeState.searchExp;
+                _aeState.frontGain = _aeState.searchGain;
+                _aeState.frontFound = true;
+                SP_LOG_INFO(QString("正光粗搜索完成: exp=%0, gain=%1")
+                    .arg(_aeState.frontExp).arg(_aeState.frontGain));
+                switchToPhase(AE_COARSE_BACK);
+            }
+            // If done but brightness check doesn't match, autoExpFail was already called
         }
-        else
-        {
-            if(gain > SP_GRAINBUDS_AM_MAX_GAIN)
-            {
-                gain = SP_GRAINBUDS_AM_MAX_GAIN;
-                status = GXSetFloat(_hDevice[0], GX_FLOAT_GAIN, gain);
-                if(status != GX_STATUS_SUCCESS)
-                    SP_LOG_WARN("设置增益失败");
-                else
-                    s_curGain = gain;
-                singleTrigger();
-                return false;
-            }
-            else if(gain < SP_GRAINBUDS_AM_MIN_GAIN)
-            {
-                gain = SP_GRAINBUDS_AM_MIN_GAIN;
-                status = GXSetFloat(_hDevice[0], GX_FLOAT_GAIN, gain);
-                if(status != GX_STATUS_SUCCESS)
-                    SP_LOG_WARN("设置增益失败");
-                else
-                    s_curGain = gain;
-                singleTrigger();
-                return false;
-            }
-            else
-            {
-                s_curGain = gain;
-            }
-        }
-        status = GXGetFloat(_hDevice[0], GX_FLOAT_EXPOSURE_TIME, &exp);
-        if(status != GX_STATUS_SUCCESS)
-        {
-            SP_LOG_WARN("获取曝光失败");
-            singleTrigger();
-            return false;
-        }
-        else
-        {
-            if(exp > SP_GRAINBUDS_AM_MAX_EXP)
-            {
-                exp = SP_GRAINBUDS_AM_MAX_EXP;
-                status = GXSetFloat(_hDevice[0], GX_FLOAT_EXPOSURE_TIME, exp);
-                if(status != GX_STATUS_SUCCESS)
-                    SP_LOG_WARN("设置曝光失败");
-                else
-                    s_curExp = exp;
-                singleTrigger();
-                return false;
-            }
-            else if(exp < SP_GRAINBUDS_AM_MIN_EXP)
-            {
-                exp = SP_GRAINBUDS_AM_MIN_EXP;
-                status = GXSetFloat(_hDevice[0], GX_FLOAT_EXPOSURE_TIME, exp);
-                if(status != GX_STATUS_SUCCESS)
-                    SP_LOG_WARN("设置曝光失败");
-                else
-                    s_curExp = exp;
-                singleTrigger();
-                return false;
-            }
-            else
-            {
-                s_curExp = exp;
-            }
-        }
-        s_firstAdjust = false;
+        break;
     }
-
-    cv::Mat result;
-    mat.convertTo(result, -1, SP_GRAINBUDS_BACK_COEF);
-    float bri = calcLightInternal(result);
-    SP_LOG_INFO(QString("cur gain is:%0, expose is:%1,brightness is:%2").arg(QString::number(s_curGain)).arg(QString::number(s_curExp)).arg(QString::number(bri)));
-    if(bri < SP_GRAINBUDS_AM_MIN_BRI)
+    case AE_COARSE_BACK:
     {
-        if(abs(SP_GRAINBUDS_AM_MAX_EXP - s_curExp) < 5)
+        bool done = handleCoarseSearch(mat, SP_GRAINBUDS_BACK_TARGET_LIGHT);
+        if(done && _setExpMode)
         {
-            gain = s_curGain + 1;
-            if(gain > SP_GRAINBUDS_AM_MAX_GAIN)
+            float bri = calcLightInternal(mat);
+            if(fabs(bri - SP_GRAINBUDS_BACK_TARGET_LIGHT) <= SP_GRAINBUDS_LIGHT_TOLERANCE)
             {
-                SP_LOG_WARN("没有找到合适的曝光和增益组合，亮度偏小，请调整光圈");
-                _setExpMode = false;
-                handleSetExpFinish(AM, false);
-            }
-            else
-            {
-                status = GXSetFloat(_hDevice[0], GX_FLOAT_GAIN, gain);
-                if(status != GX_STATUS_SUCCESS)
-                    SP_LOG_WARN("设置增益失败");
-                else
-                    s_curGain = gain;
+                _aeState.backExp = _aeState.searchExp;
+                _aeState.backGain = _aeState.searchGain;
+                _aeState.backFound = true;
+                SP_LOG_INFO(QString("背光粗搜索完成: exp=%0, gain=%1")
+                    .arg(_aeState.backExp).arg(_aeState.backGain));
+                switchToPhase(AE_FINE_TUNE);
             }
         }
-        else
-        {
-            exp = s_curExp + 5;
-            status = GXSetFloat(_hDevice[0], GX_FLOAT_EXPOSURE_TIME, exp);
-            if(status != GX_STATUS_SUCCESS)
-                SP_LOG_WARN("设置曝光失败");
-            else
-                s_curExp = exp;
-        }
+        break;
     }
-    else if(bri > SP_GRAINBUDS_AM_MAX_BRI)
-    {
-        if(abs(s_curExp - SP_GRAINBUDS_AM_MIN_EXP) < 5)
-        {
-            gain = s_curGain - 1;
-            if(gain < SP_GRAINBUDS_AM_MIN_GAIN)
-            {
-                SP_LOG_WARN("没有找到合适的曝光和增益组合，亮度偏大，请调整光圈");
-                _setExpMode = false;
-                handleSetExpFinish(AM, false);
-            }
-            else
-            {
-                status = GXSetFloat(_hDevice[0], GX_FLOAT_GAIN, gain);
-                if(status != GX_STATUS_SUCCESS)
-                    SP_LOG_WARN("设置增益失败");
-                else
-                    s_curGain = gain;
-            }
-        }
-        else
-        {
-            exp = s_curExp - 5;
-            status = GXSetFloat(_hDevice[0], GX_FLOAT_EXPOSURE_TIME, exp);
-            if(status != GX_STATUS_SUCCESS)
-                SP_LOG_WARN("设置曝光失败");
-            else
-                s_curExp = exp;
-        }
+    case AE_FINE_TUNE:
+        handleFineTune(mat);
+        break;
+    case AE_MEASURE_FRONT:
+    case AE_MEASURE_BACK:
+        handleMeasure(mat);
+        break;
+    default:
+        break;
     }
-    else
-    {
-        SP_LOG_INFO(QString("cur ex is:%0,gain is:%1").arg(QString::number(s_curExp)).arg(QString::number(s_curGain)));
-        SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setAmExp(s_curExp);
-        SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setAmGain(s_curGain);
-        handleSetExpFinish(AM, true);
-        finish = true;
-    }
-    if(_setExpMode && !finish)
-        singleTrigger();
-
-    return finish;
+    return !_setExpMode; // true if finished (success or fail)
 }
 
 
