@@ -533,17 +533,17 @@ void MainWindow::updateStatic(CameraPanel & panel)
 void MainWindow::handleSticklvl(CameraSource src, int lvl)
 {
     CameraPanel & panel = panelFor(src);
-    // New algo result protocol: 0=no stick, 1-2=bad, 3-6=good
+    // Algo result protocol: 0=no stick, 1-2=best, 3-4=good, 5-6=bad
     if(lvl >= 1) // valid stick (not 0/no-stick)
     {
         panel.totalcnt++;
-        if(lvl >= 3) // good (3-6)
+        if(lvl <= 4) // good (1-4: best + good)
             panel.goodcnt++;
 
         updateStatic(panel);
 
         StickResult sr;
-        sr.isGood = lvl >= 3;
+        sr.isGood = lvl <= 4;
         panel.historyData.append(sr);
 
         // Write overall algo result to the message area
