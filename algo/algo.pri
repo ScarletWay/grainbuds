@@ -42,7 +42,7 @@ linux{
 linux {
     # Deploy algo shared libraries to remote target
     algolibs.files = $$files($$PWD/linux/lib*.so*)
-    algolibs.path = /mnt/grainbuds
+    algolibs.path = /mnt/grainbuds/algo
     INSTALLS += algolibs
 }
 
