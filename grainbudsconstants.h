@@ -44,10 +44,10 @@ struct BlindGrabRegBlock {
 static const BlindGrabRegBlock BLINDGRAB_REG_BLOCKS[] = {
     { 0x4030, 5 },  // LTRAN_A
     { 0x4037, 1 },  // LTRAN_B
-    { 0x4060, 5 },  // RTRAN_A
-    { 0x4067, 1 },  // RTRAN_B
-    { 0x4070, 2 },  // PLA
-    { 0x40B0, 2 },  // PRA
+    { 0x4080, 5 },  // RTRAN_A
+    { 0x4087, 1 },  // RTRAN_B
+    { 0x40B0, 2 },  // PLA
+    { 0x40D0, 2 },  // PRA
     { 0x40F0, 4 },  // SPL
     { 0x40F8, 4 },  // SPR
     { 0x8001, 7 },  // BG

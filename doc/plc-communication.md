@@ -104,10 +104,10 @@ The process parameters are split across multiple non-contiguous register blocks.
 |-------|-------------|------------|------------|------|-----------|---------|
 | **LTRAN_A** | 左中间传送 (regs +0 to +4) | 0x4030–0x4034 | 16432–16436 | 5 regs (10 bytes) | `D_TRAN_A_PK_POS`, `D_TRAN_B_PK_POS`, `D_TRAN_A_PKWAIT_POS`, `D_TRAN_B_PKWAIT_POS`, `D_TRAN_PACK` | Transfer A/B pick positions, chain wait positions, grab rate thresholds |
 | **LTRAN_B** | 左中间传送 (reg +7) | 0x4037 | 16439 | 1 reg (2 bytes) | `D_TRAN_SHORT_TIME` | Short time parameter |
-| **RTRAN_A** | 右中间传送 (regs +0 to +4) | 0x4060–0x4064 | 16480–16484 | 5 regs (10 bytes) | `D_TRAN_A_PK_POS`, `D_TRAN_B_PK_POS`, `D_TRAN_A_PKWAIT_POS`, `D_TRAN_B_PKWAIT_POS`, `D_TRAN_PACK` | Transfer A/B pick positions, chain wait positions, grab rate thresholds |
-| **RTRAN_B** | 右中间传送 (reg +7) | 0x4067 | 16487 | 1 reg (2 bytes) | `D_TRAN_SHORT_TIME` | Short time parameter |
-| **PLA** | 左包装 (Pack Left) | 0x4070–0x4071 | 16496–16497 | 2 regs (4 bytes) | `D_PACK_THICK`, `D_PACK_NUM` | Pack thickness, pack count |
-| **PRA** | 右包装 (Pack Right) | 0x40B0–0x40B1 | 16560–16561 | 2 regs (4 bytes) | `D_PACK_THICK`, `D_PACK_NUM` | Pack thickness, pack count |
+| **RTRAN_A** | 右中间传送 (regs +0 to +4) | 0x4080–0x4084 | 16512–16516 | 5 regs (10 bytes) | `D_TRAN_A_PK_POS`, `D_TRAN_B_PK_POS`, `D_TRAN_A_PKWAIT_POS`, `D_TRAN_B_PKWAIT_POS`, `D_TRAN_PACK` | Transfer A/B pick positions, chain wait positions, grab rate thresholds |
+| **RTRAN_B** | 右中间传送 (reg +7) | 0x4087 | 16519 | 1 reg (2 bytes) | `D_TRAN_SHORT_TIME` | Short time parameter |
+| **PLA** | 左包装 (Pack Left) | 0x40B0–0x40B1 | 16560–16561 | 2 regs (4 bytes) | `D_PACK_THICK`, `D_PACK_NUM` | Pack thickness, pack count |
+| **PRA** | 右包装 (Pack Right) | 0x40D0–0x40D1 | 16592–16593 | 2 regs (4 bytes) | `D_PACK_THICK`, `D_PACK_NUM` | Pack thickness, pack count |
 | **SPL** | 左小包装 (Small Pack Left) | 0x40F0–0x40F3 | 16624–16627 | 4 regs (8 bytes) | `D_SPACK_PK_POS`, `D_SPACK_PD_POS`, `D_SPACK_THICK`, `D_SPACK_NUM` | Small pack pick/put positions, thickness, count |
 | **SPR** | 右小包装 (Small Pack Right) | 0x40F8–0x40FB | 16632–16635 | 4 regs (8 bytes) | `D_SPACK_PK_POS`, `D_SPACK_PD_POS`, `D_SPACK_THICK`, `D_SPACK_NUM` | Small pack pick/put positions, thickness, count |
 | **BG** | 盲抓参数 | 0x8001–0x8007 | 32769–32775 | 7 regs (14 bytes) | `M_BGA_LEFT_POS`, `M_BGA_RIGHT_POS`, `M_BGB_LEFT_POS`, `M_BGB_RIGHT_POS`, `M_BG_PICK_TIMES`, `M_BG_WIND_TIME`, `M_BG_OFFSET_POS` | A/B left/right positions (0.1mm), pick times, wind time, offset distance |
@@ -553,10 +553,10 @@ A single consolidated table of every Modbus communication between the App and al
 |---|--------|-------------|------------|------------------|-----------------|-------------|------|---------|------|
 | 1 | App | PLC | 1 | `LTRAN_A` | 0x4030 (16432) | Holding Register — Write | 5 regs (0x4030–0x4034) | Left transfer: A/B pick positions, chain wait positions, grab rate thresholds | Written when params change |
 | 2 | App | PLC | 1 | `LTRAN_B` | 0x4037 (16439) | Holding Register — Write | 1 reg | Left transfer: short time parameter | Written when params change |
-| 3 | App | PLC | 1 | `RTRAN_A` | 0x4060 (16480) | Holding Register — Write | 5 regs (0x4060–0x4064) | Right transfer: A/B pick positions, chain wait positions, grab rate thresholds | Written when params change |
-| 4 | App | PLC | 1 | `RTRAN_B` | 0x4067 (16487) | Holding Register — Write | 1 reg | Right transfer: short time parameter | Written when params change |
-| 5 | App | PLC | 1 | `PLA` | 0x4070 (16496) | Holding Register — Write | 2 regs (0x4070–0x4071) | Left pack: thickness, count | Written when params change |
-| 6 | App | PLC | 1 | `PRA` | 0x40B0 (16560) | Holding Register — Write | 2 regs (0x40B0–0x40B1) | Right pack: thickness, count | Written when params change |
+| 3 | App | PLC | 1 | `RTRAN_A` | 0x4080 (16512) | Holding Register — Write | 5 regs (0x4080–0x4084) | Right transfer: A/B pick positions, chain wait positions, grab rate thresholds | Written when params change |
+| 4 | App | PLC | 1 | `RTRAN_B` | 0x4087 (16519) | Holding Register — Write | 1 reg | Right transfer: short time parameter | Written when params change |
+| 5 | App | PLC | 1 | `PLA` | 0x40B0 (16560) | Holding Register — Write | 2 regs (0x40B0–0x40B1) | Left pack: thickness, count | Written when params change |
+| 6 | App | PLC | 1 | `PRA` | 0x40D0 (16592) | Holding Register — Write | 2 regs (0x40D0–0x40D1) | Right pack: thickness, count | Written when params change |
 | 7 | App | PLC | 1 | `SPL` | 0x40F0 (16624) | Holding Register — Write | 4 regs (0x40F0–0x40F3) | Left small pack: pick/put positions, thickness, count | Written when params change |
 | 8 | App | PLC | 1 | `SPR` | 0x40F8 (16632) | Holding Register — Write | 4 regs (0x40F8–0x40FB) | Right small pack: pick/put positions, thickness, count | Written when params change |
 | 9 | App | PLC | 1 | `BG` | 0x8001 (32769) | Holding Register — Write | 7 regs (0x8001–0x8007) | BG positions (0.1mm), pick times, wind time, offset | Written when params change |

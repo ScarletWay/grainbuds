@@ -85,10 +85,10 @@ The `blindgrab.bin` file uses a TLV (Tag-Length-Value) binary format. The first 
 | Product Type | — | 16 bytes | UTF-8 null-padded |
 | LTRAN_A | 0x4030–0x4034 | 5 regs | 左中间传送 |
 | LTRAN_B | 0x4037 | 1 reg | 左中间传送 |
-| RTRAN_A | 0x4060–0x4064 | 5 regs | 右中间传送 |
-| RTRAN_B | 0x4067 | 1 reg | 右中间传送 |
-| PLA | 0x4070–0x4071 | 2 regs | 左包装 |
-| PRA | 0x40B0–0x40B1 | 2 regs | 右包装 |
+| RTRAN_A | 0x4080–0x4084 | 5 regs | 右中间传送 |
+| RTRAN_B | 0x4087 | 1 reg | 右中间传送 |
+| PLA | 0x40B0–0x40B1 | 2 regs | 左包装 |
+| PRA | 0x40D0–0x40D1 | 2 regs | 右包装 |
 | SPL | 0x40F0–0x40F3 | 4 regs | 左小包装 |
 | SPR | 0x40F8–0x40FB | 4 regs | 右小包装 |
 | BG | 0x8001–0x8007 | 7 regs | 盲抓参数 |
