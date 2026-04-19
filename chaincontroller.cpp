@@ -86,6 +86,7 @@ void ChainController::reset()
         {
             SP_LOG_WARN("get algo param from nas failed");
         }
+        _algoInitStat = 0;
         emit algoInit();
     }
 
@@ -376,10 +377,10 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
         //如果有两个相机结果都不为空，则将计算最终等级并添加到等级列表
         // Algo output levels: -2=no stick, -1=unknown(error), 0=best, 1,2=good, 3=bad
         // Head direction: res.stat bit 5 (0x20): clear=right, set=left
-        // PLC protocol (higher value = better product quality):
-        // 6: good, head left    5: good, head right
+        // PLC protocol (lower value = better product quality):
+        // 2: best, head left    1: best, head right
         // 4: second, head left  3: second, head right
-        // 2: bad, head left     1: bad, head right
+        // 6: bad, head left     5: bad, head right
         // 0: no stick
         while(!_amlvlList.isEmpty() && !_aclvlList.isEmpty())
         {
@@ -405,12 +406,12 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
             else
             {
                 // Map algo level to PLC quality rank:
-                // -2 (no stick)→0, 0→1 (bad), {1,2}→2 (second), 3→3 (good)
+                // -2 (no stick)→0, 0→1 (best), {1,2}→2 (second), 3→3 (bad)
                 auto qualityRank = [](int algoLvl) -> int {
                     if(algoLvl == -2) return 0;  // no stick (empty)
-                    if(algoLvl == 0)  return 1;  // bad  (PLC)
+                    if(algoLvl == 0)  return 1;  // best (PLC)
                     if(algoLvl <= 2)  return 2;  // second (PLC)
-                    return 3;                    // good (PLC)
+                    return 3;                    // bad  (PLC)
                 };
                 int q_am = qualityRank(lvl_am);
                 int q_ac = qualityRank(lvl_ac);
@@ -434,7 +435,7 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
                     else q = std::min(q_am, q_ac);
 
                     // Encode back: rank + direction → PLC protocol level
-                    // 2/1: bad L/R, 4/3: second L/R, 6/5: good L/R, 0: no stick
+                    // 2/1: best L/R, 4/3: second L/R, 6/5: bad L/R, 0: no stick
                     lvl = q * 2 - (headLeft ? 0 : 1);
                 }
             }
@@ -451,7 +452,7 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
 
             emit stickLevel(lvl);
 
-            if(lvl >= 5 && lvl <= 6) // good quality product (PLC "Good")
+            if(lvl >= 5 && lvl <= 6) // bad quality product (PLC "Bad")
             {
                 _contDefCnt = 0;
                 if(_algoAlarm == QUALITY_UNUSUAL)
@@ -459,7 +460,7 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
                     _algoAlarm = NO_ALARM;
                 }
             }
-            else if(lvl >= 1 && lvl <= 4) // defective product (PLC "Bad" or "Second")
+            else if(lvl >= 1 && lvl <= 4) // best or second quality product (PLC "Best" or "Second")
             {
                 _contDefCnt++;
             }

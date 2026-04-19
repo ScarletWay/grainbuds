@@ -134,26 +134,26 @@ The lower 12 bits encode both **quality level** and **stick head direction**:
 
 | Code | Quality        | Head Direction |
 |------|----------------|----------------|
-| 6    | Good           | Left           |
-| 5    | Good           | Right          |
+| 6    | Bad            | Left           |
+| 5    | Bad            | Right          |
 | 4    | Second         | Left           |
 | 3    | Second         | Right          |
-| 2    | Bad            | Left           |
-| 1    | Bad            | Right          |
+| 2    | Best           | Left           |
+| 1    | Best           | Right          |
 | 0    | No Stick       | N/A            |
 
 **Encoding rule:** `code = quality_rank * 2 - (headLeft ? 0 : 1)`
 
-Where `quality_rank`: 3 = good, 2 = second, 1 = bad, 0 = no stick.
+Where `quality_rank`: 3 = bad, 2 = second, 1 = best, 0 = no stick.
 
-> **Note:** The algo output uses different terminology: algo level 0 = "Best" (maps to PLC rank 1/bad), algo level 3 = "Bad" (maps to PLC rank 3/good). See [algo-desc.md](algo-desc.md) for the full mapping.
+> **Note:** The algo output levels directly correspond to PLC quality ranks: algo level 0 (Best) → PLC rank 1 (Best), algo level 3 (Bad) → PLC rank 3 (Bad). See [algo-desc.md](algo-desc.md) for the full mapping.
 
 **Modbus data format:** 1 holding register (16 bits) written to address 68:
 - b[15]: `1` (new result flag)
 - b[14:12]: `001` (result count = 1)
 - b[11:0]: result code (0–6)
 
-Example: Good quality, head left (code 6) → `0x9006` (`1 001 0000 0000 0110`)
+Example: Bad quality, head left (code 6) → `0x9006` (`1 001 0000 0000 0110`)
 
 ---
 
