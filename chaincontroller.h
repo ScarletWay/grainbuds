@@ -225,6 +225,7 @@ private:
     GX_STATUS resetCamera();
     GX_STATUS matchCamera();
     bool setExpCamera(ALGO_TYPE t_, cv::Mat& mat);
+    bool isCoarseSearchMatched(double brightness, double targetLight) const;
     bool handleCoarseSearch(cv::Mat& mat, double targetLight);
     void handleFineTune(cv::Mat& mat);
     void handleMeasure(cv::Mat& mat);

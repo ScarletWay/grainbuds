@@ -110,7 +110,7 @@ flowchart TD
 分别为正光和背光调用 `Find_Best_Params_For_Target`：
 
 - 从 `gain = Default_Gain (2.0)` 开始，在每个增益下遍历曝光时间 `[Min_Exposure (200), Max_Exposure (400)]`，步长为 `Exposure_Step (20)`。
-- 每次设置相机参数后读取亮度，若 **|亮度 - 目标| ≤ Light_Tolerance (10)**，立即返回当前 `(exposure, gain)`。
+- 每次设置相机参数后读取亮度，若 **|亮度 - 目标| ≤ Light_Tolerance (10)** 或 **亮度-目标 ≥ 0**，立即返回当前 `(exposure, gain)`。
 - 若当前增益下所有曝光均不满足，增益 `+= Gain_Step (1.0)`，继续搜索（增益无上限，由 `Max_Search_Count (1000)` 防止死循环）。
 - 若搜索耗尽或亮度 ≤ 0，报错退出。
 

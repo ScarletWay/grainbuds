@@ -491,6 +491,12 @@ double GrainBudsSetting::expStep()
     return getSetting("Camera","expStep").toDouble();
 }
 
+double GrainBudsSetting::defaultGain()
+{
+    QVariant value = getSetting("Camera", "defaultGain");
+    return value.isValid() ? value.toDouble() : 2.0;
+}
+
 double GrainBudsSetting::gainStep()
 {
     return getSetting("Camera","gainStep").toDouble();

@@ -1492,13 +1492,14 @@ void ChainController::autoExpFail(const QString& reason)
 void ChainController::switchToPhase(AutoExpPhase nextPhase)
 {
     _aeState.phase = nextPhase;
+    const double initialGain = qMax(SP_GRAINBUDS_DEFAULT_GAIN, SP_GRAINBUDS_AM_MIN_GAIN);
     switch(nextPhase)
     {
     case AE_COARSE_FRONT:
     {
         SP_LOG_INFO("自动曝光: 开始粗搜索正光");
         _aeState.searchExp = SP_GRAINBUDS_AM_MIN_EXP;
-        _aeState.searchGain = SP_GRAINBUDS_AM_GAIN;
+        _aeState.searchGain = initialGain;
         _aeState.searchCount = 0;
         _aeState.needSetCamera = true;
         // Open front (AC) light, close back (AM) light
@@ -1513,7 +1514,7 @@ void ChainController::switchToPhase(AutoExpPhase nextPhase)
     {
         SP_LOG_INFO("自动曝光: 开始粗搜索背光");
         _aeState.searchExp = SP_GRAINBUDS_AM_MIN_EXP;
-        _aeState.searchGain = SP_GRAINBUDS_AM_GAIN;
+        _aeState.searchGain = initialGain;
         _aeState.searchCount = 0;
         _aeState.needSetCamera = true;
         // Open back (AM) light, close front (AC) light
@@ -1593,6 +1594,11 @@ void ChainController::switchToPhase(AutoExpPhase nextPhase)
     }
 }
 
+bool ChainController::isCoarseSearchMatched(double brightness, double targetLight) const
+{
+    return fabs(brightness - targetLight) <= SP_GRAINBUDS_LIGHT_TOLERANCE || brightness >= targetLight;
+}
+
 bool ChainController::handleCoarseSearch(cv::Mat& mat, double targetLight)
 {
     GX_STATUS status;
@@ -1628,10 +1634,8 @@ bool ChainController::handleCoarseSearch(cv::Mat& mat, double targetLight)
         return true;
     }
 
-    // Check if within tolerance
-    if(fabs(bri - targetLight) <= SP_GRAINBUDS_LIGHT_TOLERANCE)
+    if(isCoarseSearchMatched(bri, targetLight))
     {
-        // Found!
         return true; // Caller handles recording the result
     }
 
@@ -1855,7 +1859,7 @@ bool ChainController::setExpCamera(ALGO_TYPE t_, cv::Mat& mat)
         if(done && _setExpMode) // found (not failed)
         {
             float bri = calcLightInternal(mat);
-            if(fabs(bri - SP_GRAINBUDS_FRONT_TARGET_LIGHT) <= SP_GRAINBUDS_LIGHT_TOLERANCE)
+            if(isCoarseSearchMatched(bri, SP_GRAINBUDS_FRONT_TARGET_LIGHT))
             {
                 _aeState.frontExp = _aeState.searchExp;
                 _aeState.frontGain = _aeState.searchGain;
@@ -1874,7 +1878,7 @@ bool ChainController::setExpCamera(ALGO_TYPE t_, cv::Mat& mat)
         if(done && _setExpMode)
         {
             float bri = calcLightInternal(mat);
-            if(fabs(bri - SP_GRAINBUDS_BACK_TARGET_LIGHT) <= SP_GRAINBUDS_LIGHT_TOLERANCE)
+            if(isCoarseSearchMatched(bri, SP_GRAINBUDS_BACK_TARGET_LIGHT))
             {
                 _aeState.backExp = _aeState.searchExp;
                 _aeState.backGain = _aeState.searchGain;

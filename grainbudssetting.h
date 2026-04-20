@@ -231,6 +231,9 @@ public:
     double expStep();
 #define SP_GRAINBUDS_EXP_STEP (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.expStep())
 
+        double defaultGain();
+    #define SP_GRAINBUDS_DEFAULT_GAIN (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.defaultGain())
+
     double gainStep();
 #define SP_GRAINBUDS_GAIN_STEP (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.gainStep())
 
