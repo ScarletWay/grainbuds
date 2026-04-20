@@ -292,6 +292,7 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
                         data.append(_algoAlarm);
                         net_parameter netp(NET_ACTIONS::WRITE_ALARM, CALLER::PROC_CTL);
                         netp.setValue(NET_PARAS::ALARM_MSG,data);
+                        emit executeModbusDate(netp);
                     }
                     _amBriList.clear();
                 }
