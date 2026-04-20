@@ -452,7 +452,8 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
 
             emit stickLevel(lvl);
 
-            if(lvl >= 5 && lvl <= 6) // bad quality product (PLC "Bad")
+            // QUALITY_UNUSUAL counts consecutive PLC Second/Bad results and resets on Best.
+            if(lvl >= 1 && lvl <= 2) // best quality product (PLC "Best")
             {
                 _contDefCnt = 0;
                 if(_algoAlarm == QUALITY_UNUSUAL)
@@ -460,7 +461,7 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
                     _algoAlarm = NO_ALARM;
                 }
             }
-            else if(lvl >= 1 && lvl <= 4) // best or second quality product (PLC "Best" or "Second")
+            else if(lvl >= 3 && lvl <= 6) // second or bad quality product (PLC "Second" or "Bad")
             {
                 _contDefCnt++;
             }

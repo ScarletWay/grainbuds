@@ -291,7 +291,7 @@ The controller monitors for anomalies and sends alarm codes to the PLC via Modbu
 | 241        | AC (color) light off   |
 | 242        | AM (mono) light off    |
 | 243        | Residual material      |
-| 244        | Quality unusual (continuous defects) |
+| 244        | Quality unusual (consecutive Second/Bad results; Best resets) |
 | 245        | Incomplete frame       |
 | 246        | Trigger error          |
 | 247        | Light error (brightness out of range) |
