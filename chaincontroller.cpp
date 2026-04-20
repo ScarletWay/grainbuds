@@ -390,6 +390,9 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
 
             int lvl_am = amRes.level;
             int lvl_ac = acRes.level;
+            // TEST: force algo level to 0 (best) to debug PLC quality abnormal alarm
+            if (lvl_am >= 0) lvl_am = 0;
+            if (lvl_ac >= 0) lvl_ac = 0;
             const int raw_lvl_am = lvl_am;
             const int raw_lvl_ac = lvl_ac;
 
