@@ -173,7 +173,7 @@ signals:
     void lostImage(GX_FRAME_CALLBACK_PARAM &);
     void newFrame(GX_FRAME_CALLBACK_PARAM &);
     void showFrame(GX_FRAME_CALLBACK_PARAM &, ALGO_TYPE type);
-    void stickLevel(int);
+    void stickLevel(int finalLevel, int frontLevel, int backLevel);
     void plcOnlineChanged(bool connected);
     void cameraOnlineChanged(bool connected);
     void newImage(const SaveImageRequest &req);

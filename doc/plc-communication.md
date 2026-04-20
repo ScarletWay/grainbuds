@@ -196,43 +196,46 @@ When both `_amlvlList` and `_aclvlList` are non-empty, the controller combines t
 
 GrainBudsResult amRes = _amlvlList.takeFirst();
 GrainBudsResult acRes = _aclvlList.takeFirst();
-int lvl_am = amRes.level;
-int lvl_ac = acRes.level;
+int lvl_am = amRes.level;   // 背光
+int lvl_ac = acRes.level;   // 正光
 
-// 1. Handle error conditions: level < -1 means algo error (e.g. -4 = light off)
-//    Level -1 (no stick) is valid, not an error.
-if (lvl_am < -1)  lvl_am = CAM_ERR_LVL;  // -99
-if (lvl_ac < -1 || (lvl_ac >= 0 && (acRes.res.stat & 0x8)))
-    lvl_ac = CAM_ERR_LVL;
+bool headLeft = false;
+if (lvl_am != -2) headLeft = (amRes.res.stat & 0x20);
+else if (lvl_ac != -2) headLeft = (acRes.res.stat & 0x20);
 
-// 2. If either camera errored, use default level from config
-if (lvl_am == CAM_ERR_LVL || lvl_ac == CAM_ERR_LVL) {
-    lvl = SP_GRAINBUDS_DEFAULT_ALGO_LVL;  // from grainbuds.ini (default: 0)
+// 1. 特殊规则：正光空料(-2) + 背光异常(-1) 视为无料
+if (lvl_ac == -2 && lvl_am == -1) {
+    lvl = 0;
+}
+// 2. 其他只要任一侧为异常(-1)，最终按 bad 输出
+else if (lvl_am == -1 || lvl_ac == -1) {
+    lvl = headLeft ? 6 : 5;
 }
 else {
-    // 3. Map algo level to quality rank:
-    //    -1 (no stick)→0, 0 (best)→1, {1,2} (good)→2, 3 (bad)→3
-    auto qualityRank = [](int algoLvl) -> int {
-        if (algoLvl == -1) return 0; // no stick
-        if (algoLvl == 0)  return 1; // best (maps to PLC "bad")
-        if (algoLvl <= 2)  return 2; // good (maps to PLC "second")
-        return 3;                    // bad (maps to PLC "good")
-    };
-    int q_am = qualityRank(lvl_am);
-    int q_ac = qualityRank(lvl_ac);
+    // 3. 其余错误条件仍按相机错误处理
+    if (lvl_am < 0 && lvl_am != -2) lvl_am = CAM_ERR_LVL;
+    if (lvl_ac < 0 && lvl_ac != -2) lvl_ac = CAM_ERR_LVL;
+    if (lvl_ac >= 0 && (acRes.res.stat & 0x8)) lvl_ac = CAM_ERR_LVL;
 
-    // 4. Determine head direction from stat field bit 5 (0x20)
-    //    0x20 set = wrong direction (head left), clear = head right
-    bool headLeft = false;
-    if (q_am > 0) headLeft = (amRes.res.stat & 0x20);
-    else if (q_ac > 0) headLeft = (acRes.res.stat & 0x20);
+    if (lvl_am == CAM_ERR_LVL || lvl_ac == CAM_ERR_LVL) {
+        lvl = SP_GRAINBUDS_DEFAULT_ALGO_LVL;
+    }
+    else {
+        // 4. 正常等级映射：-2→0, 0→1(best), 1/2→2(second), 3→3(bad)
+        auto qualityRank = [](int algoLvl) -> int {
+            if (algoLvl == -2) return 0;
+            if (algoLvl == 0)  return 1;
+            if (algoLvl <= 2)  return 2;
+            return 3;
+        };
+        int q_am = qualityRank(lvl_am);
+        int q_ac = qualityRank(lvl_ac);
 
-    if (q_am == 0 && q_ac == 0) {
-        lvl = 0; // no stick
-    } else {
-        // 5. Take worse quality (lower rank); if one is 0 (no stick), use the other
-        int q;
-        if (q_am == 0) q = q_ac;
+        if (q_am == 0 && q_ac == 0) {
+            lvl = 0;
+        } else {
+            int q;
+            if (q_am == 0) q = q_ac;
         else if (q_ac == 0) q = q_am;
         else q = std::min(q_am, q_ac);
 

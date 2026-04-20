@@ -375,7 +375,7 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
     else
     {
         //如果有两个相机结果都不为空，则将计算最终等级并添加到等级列表
-        // Algo output levels: -2=no stick, -1=unknown(error), 0=best, 1,2=good, 3=bad
+        // Algo output levels: -2=no stick, -1=abnormal, 0=best, 1,2=good, 3=bad
         // Head direction: res.stat bit 5 (0x20): clear=right, set=left
         // PLC protocol (lower value = better product quality):
         // 2: best, head left    1: best, head right
@@ -389,22 +389,40 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
 
             int lvl_am = amRes.level;
             int lvl_ac = acRes.level;
+            const int raw_lvl_am = lvl_am;
+            const int raw_lvl_ac = lvl_ac;
 
-            // Handle error conditions: -1=unknown, -3=residual, -4=light off → error; -2=no stick → valid
-            if(lvl_am < 0 && lvl_am != -2)
-                lvl_am = CAM_ERR_LVL;
-            if(lvl_ac < 0 && lvl_ac != -2)
-                lvl_ac = CAM_ERR_LVL;
-            if(lvl_ac >= 0 && (acRes.res.stat & 0x8))
-                lvl_ac = CAM_ERR_LVL;
+            bool headLeft = false;
+            if(raw_lvl_am != -2)
+                headLeft = (amRes.res.stat & 0x20);
+            else if(raw_lvl_ac != -2)
+                headLeft = (acRes.res.stat & 0x20);
 
             int lvl;
-            if(lvl_am == CAM_ERR_LVL || lvl_ac == CAM_ERR_LVL)
+            if(raw_lvl_ac == -2 && raw_lvl_am == -1)
             {
-                lvl = SP_GRAINBUDS_DEFAULT_ALGO_LVL;
+                lvl = 0;
+            }
+            else if(raw_lvl_am == -1 || raw_lvl_ac == -1)
+            {
+                lvl = headLeft ? 6 : 5;
             }
             else
             {
+                // Handle error conditions: -3=residual, -4=light off → error; -2=no stick → valid
+                if(lvl_am < 0 && lvl_am != -2)
+                    lvl_am = CAM_ERR_LVL;
+                if(lvl_ac < 0 && lvl_ac != -2)
+                    lvl_ac = CAM_ERR_LVL;
+                if(lvl_ac >= 0 && (acRes.res.stat & 0x8))
+                    lvl_ac = CAM_ERR_LVL;
+
+                if(lvl_am == CAM_ERR_LVL || lvl_ac == CAM_ERR_LVL)
+                {
+                    lvl = SP_GRAINBUDS_DEFAULT_ALGO_LVL;
+                }
+                else
+                {
                 // Map algo level to PLC quality rank:
                 // -2 (no stick)→0, 0→1 (best), {1,2}→2 (second), 3→3 (bad)
                 auto qualityRank = [](int algoLvl) -> int {
@@ -416,31 +434,35 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
                 int q_am = qualityRank(lvl_am);
                 int q_ac = qualityRank(lvl_ac);
 
-                // Determine stick head direction from stat field bit 5 (0x20)
-                // 0x20 set = wrong direction (head left), clear = head right
-                bool headLeft = false;
-                if(q_am > 0) headLeft = (amRes.res.stat & 0x20);
-                else if(q_ac > 0) headLeft = (acRes.res.stat & 0x20);
+                    // Determine stick head direction from stat field bit 5 (0x20)
+                    // 0x20 set = wrong direction (head left), clear = head right
+                    headLeft = false;
+                    if(q_am > 0) headLeft = (amRes.res.stat & 0x20);
+                    else if(q_ac > 0) headLeft = (acRes.res.stat & 0x20);
 
-                if(q_am == 0 && q_ac == 0)
-                {
-                    lvl = 0; // no stick
-                }
-                else
-                {
-                    // Take worse quality (lower rank); if one is 0 (no stick), use the other
-                    int q;
-                    if (q_am == 0) q = q_ac;
-                    else if (q_ac == 0) q = q_am;
-                    else q = std::min(q_am, q_ac);
+                    if(q_am == 0 && q_ac == 0)
+                    {
+                        lvl = 0; // no stick
+                    }
+                    else
+                    {
+                        // Take worse quality (lower rank); if one is 0 (no stick), use the other
+                        int q;
+                        if (q_am == 0) q = q_ac;
+                        else if (q_ac == 0) q = q_am;
+                        else q = std::min(q_am, q_ac);
 
-                    // Encode back: rank + direction → PLC protocol level
-                    // 2/1: best L/R, 4/3: second L/R, 6/5: bad L/R, 0: no stick
-                    lvl = q * 2 - (headLeft ? 0 : 1);
+                        // Encode back: rank + direction → PLC protocol level
+                        // 2/1: best L/R, 4/3: second L/R, 6/5: bad L/R, 0: no stick
+                        lvl = q * 2 - (headLeft ? 0 : 1);
+                    }
                 }
             }
 
-            SP_LOG_INFO("stick lvl is:" + QString::number(lvl) + " from am..ac " + QString::number(lvl_am) + " : " + QString::number(lvl_ac));
+            SP_LOG_INFO(QString("综合结果=%1, 正光算法结果=%2, 背光算法结果=%3")
+                .arg(lvl)
+                .arg(raw_lvl_ac)
+                .arg(raw_lvl_am));
             _totalResultCnt++;
             SP_LOG_INFO("stick cnt is:" + QString::number(_totalResultCnt));
             //发送结果SP_LOG_INFO
@@ -450,7 +472,7 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
             //将等级添加到算法结果队列
             _algoResList.append(lvl);
 
-            emit stickLevel(lvl);
+            emit stickLevel(lvl, raw_lvl_ac, raw_lvl_am);
 
             // QUALITY_UNUSUAL counts consecutive PLC Second/Bad results and resets on Best.
             if(lvl >= 1 && lvl <= 2) // best quality product (PLC "Best")

@@ -83,8 +83,8 @@ void GrainBudsController::initChain(CameraSource src)
     connect(chain, &ChainController::newMessage, this, [this, src](GRAINBUDS_MSGCODE code, const QString & msg) {
         emit newMessage(src, code, msg);
     });
-    connect(chain, &ChainController::stickLevel, this, [this, src](int lvl) {
-        emit stickLevel(src, lvl);
+    connect(chain, &ChainController::stickLevel, this, [this, src](int finalLevel, int frontLevel, int backLevel) {
+        emit stickLevel(src, finalLevel, frontLevel, backLevel);
     });
     connect(chain, &ChainController::syncClock, this, [this, src](int redun, int fpga) {
         emit syncClock(src, redun, fpga);

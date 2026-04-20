@@ -216,8 +216,8 @@ void MainWindow::initController()
     connect(_controller, &GrainBudsController::newMessage, this, [this](CameraSource src, GRAINBUDS_MSGCODE code, const QString & msg) {
         handleNewMessage(src, code, msg);
     });
-    connect(_controller, &GrainBudsController::stickLevel, this, [this](CameraSource src, int lvl) {
-        handleSticklvl(src, lvl);
+    connect(_controller, &GrainBudsController::stickLevel, this, [this](CameraSource src, int finalLevel, int frontLevel, int backLevel) {
+        handleSticklvl(src, finalLevel, frontLevel, backLevel);
     });
     connect(_controller, &GrainBudsController::plcOnlineChanged, this, [this](CameraSource src, bool connected) {
         QLabel *lbl = (src == CAM_LEFT) ? ui->lbl_plcStatus_left : ui->lbl_plcStatus_right;
@@ -530,26 +530,35 @@ void MainWindow::updateStatic(CameraPanel & panel)
     }
 }
 
-void MainWindow::handleSticklvl(CameraSource src, int lvl)
+void MainWindow::handleSticklvl(CameraSource src, int finalLevel, int frontLevel, int backLevel)
 {
     CameraPanel & panel = panelFor(src);
+    auto formatDisplayLevel = [](int level, bool isFinal) -> QString {
+        if(isFinal)
+            return level == 0 ? QStringLiteral("----") : QString::number(level);
+        return level == -2 ? QStringLiteral("----") : QString::number(level);
+    };
+
+    const QString resultText = QStringLiteral("综合结果%1，正光%2，背光%3")
+        .arg(formatDisplayLevel(finalLevel, true))
+        .arg(formatDisplayLevel(frontLevel, false))
+        .arg(formatDisplayLevel(backLevel, false));
+    panel.txt_spMsg->append(TEXT_LOG(resultText));
+    SP_LOG_INFO(resultText);
+    panel.txt_spMsg->verticalScrollBar()->setValue(panel.txt_spMsg->verticalScrollBar()->maximum());
+
     // Algo result protocol: 0=no stick, 1-2=best, 3-4=good, 5-6=bad
-    if(lvl >= 1) // valid stick (not 0/no-stick)
+    if(finalLevel >= 1) // valid stick (not 0/no-stick)
     {
         panel.totalcnt++;
-        if(lvl <= 4) // good (1-4: best + good)
+        if(finalLevel <= 4) // good (1-4: best + good)
             panel.goodcnt++;
 
         updateStatic(panel);
 
         StickResult sr;
-        sr.isGood = lvl <= 4;
+        sr.isGood = finalLevel <= 4;
         panel.historyData.append(sr);
-
-        // Write overall algo result to the message area
-        panel.txt_spMsg->append(TEXT_LOG(QStringLiteral("综合结果: %1").arg(lvl)));
-        SP_LOG_INFO(QStringLiteral("综合结果: %1").arg(lvl));
-        panel.txt_spMsg->verticalScrollBar()->setValue(panel.txt_spMsg->verticalScrollBar()->maximum());
     }
 }
 

@@ -36,7 +36,7 @@ public:
 signals:
     // Forwarded from ChainControllers to MainWindow
     void newMessage(CameraSource src, GRAINBUDS_MSGCODE code, const QString & s);
-    void stickLevel(CameraSource src, int lvl);
+    void stickLevel(CameraSource src, int finalLevel, int frontLevel, int backLevel);
     void syncClock(CameraSource src, int redun, int fpga);
     void algoResult(CameraSource src, const GrainBudsResult & r);
     void newFrame(CameraSource src, const QImage &image, ALGO_TYPE type);

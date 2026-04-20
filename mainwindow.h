@@ -134,7 +134,7 @@ private:
 
     // Per-camera signal handlers
     void handleNewMessage(CameraSource src, GRAINBUDS_MSGCODE code, const QString & msg);
-    void handleSticklvl(CameraSource src, int lvl);
+    void handleSticklvl(CameraSource src, int finalLevel, int frontLevel, int backLevel);
     void handleShowImage(CameraSource src, const QImage &image, ALGO_TYPE type);
 
     CameraPanel & panelFor(CameraSource src);
