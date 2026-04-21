@@ -216,6 +216,7 @@ private:
     void reset();
     void generateStatus();
 
+    void writeAlarm(APP_ALARM_TYPE alarm);
     void writeHeartBeat();
     float calcAvgBri(ALGO_TYPE);
     void startAdjustMode();
@@ -300,6 +301,7 @@ private:
     int _contBackTrigErr = 0;
     APP_ALARM_TYPE _camAlarm = APP_ALARM_TYPE::NO_ALARM;
     APP_ALARM_TYPE _algoAlarm = APP_ALARM_TYPE::NO_ALARM;
+    QList<APP_ALARM_TYPE> _pendingAlarmWrites;
     QDateTime _lastTrigTime;
     uint8_t _aTrigCnt = 0;
     uint8_t _bTrigCnt = 0;

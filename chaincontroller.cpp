@@ -31,6 +31,70 @@ using namespace Speedpro::Venus::GrainBuds;
 #define ALGO_PAT_DIR(cname) QString("/mnt/pat_dir/grainbuds/%0/%1/").arg(SP_GRAINBUDS_LINE_ID).arg(cname)
 //int ZWCnt = 0;
 
+namespace {
+
+QString alarmName(APP_ALARM_TYPE alarm)
+{
+    switch (alarm) {
+    case NO_ALARM:
+        return QStringLiteral("NO_ALARM");
+    case CAM_OFFLINE:
+        return QStringLiteral("CAM_OFFLINE");
+    case AC_LIGHT_OFF:
+        return QStringLiteral("AC_LIGHT_OFF");
+    case AM_LIGHT_OFF:
+        return QStringLiteral("AM_LIGHT_OFF");
+    case RES_MATE:
+        return QStringLiteral("RES_MATE");
+    case QUALITY_UNUSUAL:
+        return QStringLiteral("QUALITY_UNUSUAL");
+    case INCOMP_FRAME:
+        return QStringLiteral("INCOMP_FRAME");
+    case TRIG_ERR:
+        return QStringLiteral("TRIG_ERR");
+    case LIGHT_ERR:
+        return QStringLiteral("LIGHT_ERR");
+    default:
+        return QStringLiteral("UNKNOWN_ALARM");
+    }
+}
+
+QString alarmDescription(APP_ALARM_TYPE alarm)
+{
+    switch (alarm) {
+    case NO_ALARM:
+        return QStringLiteral("清除报警");
+    case CAM_OFFLINE:
+        return QStringLiteral("相机离线");
+    case AC_LIGHT_OFF:
+        return QStringLiteral("正光未开启");
+    case AM_LIGHT_OFF:
+        return QStringLiteral("背光未开启");
+    case RES_MATE:
+        return QStringLiteral("剩料报警");
+    case QUALITY_UNUSUAL:
+        return QStringLiteral("连续不良过多");
+    case INCOMP_FRAME:
+        return QStringLiteral("不完整帧过多");
+    case TRIG_ERR:
+        return QStringLiteral("触发同步异常");
+    case LIGHT_ERR:
+        return QStringLiteral("亮度异常");
+    default:
+        return QStringLiteral("未知报警");
+    }
+}
+
+QString formatAlarmLog(APP_ALARM_TYPE alarm)
+{
+    return QStringLiteral("%1(%2, %3)")
+        .arg(static_cast<int>(alarm))
+        .arg(alarmName(alarm))
+        .arg(alarmDescription(alarm));
+}
+
+}
+
 ChainController::ChainController(CameraSource camSource, QObject *parent) : QObject(parent), _cameraSource(camSource)
 {
     qRegisterMetaType<GRAINBUDS_MSGCODE>("GRAINBUDS_MSGCODE");
@@ -49,6 +113,17 @@ ChainController::ChainController(CameraSource camSource, QObject *parent) : QObj
 ChainController::~ChainController()
 {
 
+}
+
+void ChainController::writeAlarm(APP_ALARM_TYPE alarm)
+{
+    QByteArray data;
+    data.append(static_cast<char>(alarm));
+    net_parameter netp(NET_ACTIONS::WRITE_ALARM, CALLER::PROC_CTL);
+    netp.setValue(NET_PARAS::ALARM_MSG, data);
+    _pendingAlarmWrites.append(alarm);
+    SP_LOG_INFO(cameraLabel() + " 写报警: " + formatAlarmLog(alarm));
+    emit executeModbusDate(netp);
 }
 
 void ChainController::initSystem(QJsonObject json)
@@ -245,11 +320,7 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
             _algoAlarm = APP_ALARM_TYPE::AM_LIGHT_OFF;
             if(_camAlarm == NO_ALARM)
             {
-                QByteArray data;
-                data.append(_algoAlarm);
-                net_parameter netp(NET_ACTIONS::WRITE_ALARM, CALLER::PROC_CTL);
-                netp.setValue(NET_PARAS::ALARM_MSG,data);
-                emit executeModbusDate(netp);
+                writeAlarm(_algoAlarm);
             }
         }
         //判断是否有剩料
@@ -260,11 +331,7 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
             _algoAlarm = APP_ALARM_TYPE::RES_MATE;
             if(_camAlarm == NO_ALARM && _contResMate >= 3)
             {
-                QByteArray data;
-                data.append(_algoAlarm);
-                net_parameter netp(NET_ACTIONS::WRITE_ALARM, CALLER::PROC_CTL);
-                netp.setValue(NET_PARAS::ALARM_MSG,data);
-                emit executeModbusDate(netp);
+                writeAlarm(_algoAlarm);
                 _contResMate = 0;
             }
         }
@@ -288,11 +355,7 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
                     _algoAlarm = APP_ALARM_TYPE::LIGHT_ERR;
                     if(_camAlarm == NO_ALARM)
                     {
-                        QByteArray data;
-                        data.append(_algoAlarm);
-                        net_parameter netp(NET_ACTIONS::WRITE_ALARM, CALLER::PROC_CTL);
-                        netp.setValue(NET_PARAS::ALARM_MSG,data);
-                        emit executeModbusDate(netp);
+                        writeAlarm(_algoAlarm);
                     }
                     _amBriList.clear();
                 }
@@ -329,11 +392,7 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
             _algoAlarm = APP_ALARM_TYPE::AC_LIGHT_OFF;
             if(_camAlarm == NO_ALARM)
             {
-                QByteArray data;
-                data.append(_algoAlarm);
-                net_parameter netp(NET_ACTIONS::WRITE_ALARM, CALLER::PROC_CTL);
-                netp.setValue(NET_PARAS::ALARM_MSG,data);
-                emit executeModbusDate(netp);
+                writeAlarm(_algoAlarm);
             }
         }
         _aclvlList.append(r_);
@@ -390,9 +449,9 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
 
             int lvl_am = amRes.level;
             int lvl_ac = acRes.level;
-            // TEST: force algo level to 0 (best) to debug PLC quality abnormal alarm
-            if (lvl_am >= 0) lvl_am = 0;
-            if (lvl_ac >= 0) lvl_ac = 0;
+            // // TEST: force algo level to 0 (best) to debug PLC quality abnormal alarm
+            // if (lvl_am >= 0) lvl_am = 0;
+            // if (lvl_ac >= 0) lvl_ac = 0;
             const int raw_lvl_am = lvl_am;
             const int raw_lvl_ac = lvl_ac;
 
@@ -497,11 +556,7 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
                 _contDefCnt = 0;
                 if(_camAlarm == NO_ALARM)
                 {
-                    QByteArray data;
-                    data.append(_algoAlarm);
-                    net_parameter netp(NET_ACTIONS::WRITE_ALARM, CALLER::PROC_CTL);
-                    netp.setValue(NET_PARAS::ALARM_MSG,data);
-                    emit executeModbusDate(netp);
+                    writeAlarm(_algoAlarm);
                 }
             }
 
@@ -803,7 +858,14 @@ void ChainController::handleNetwork(const net_result & r_)
     }
     else if(r_.hasContent(NET_RESULTS::NET_RES_ALARM))
     {
-        SP_LOG_DEBUG(cameraLabel() + " 写报警成功");
+        APP_ALARM_TYPE alarm = NO_ALARM;
+        if(!_pendingAlarmWrites.isEmpty())
+            alarm = _pendingAlarmWrites.takeFirst();
+        else if(_camAlarm != NO_ALARM)
+            alarm = _camAlarm;
+        else
+            alarm = _algoAlarm;
+        SP_LOG_DEBUG(cameraLabel() + " 写报警成功: " + formatAlarmLog(alarm));
     }
     else if(r_.hasContent(NET_RESULTS::NET_RES_RESULT))
     {
@@ -917,11 +979,7 @@ void ChainController::handleCamInit(bool r_)
     if(!_camInitRes)
     {
         _camAlarm = CAM_OFFLINE;
-        QByteArray data;
-        data.append(CAM_OFFLINE);
-        net_parameter netp(NET_ACTIONS::WRITE_ALARM, CALLER::PROC_CTL);
-        netp.setValue(NET_PARAS::ALARM_MSG,data);
-        emit executeModbusDate(netp);
+        writeAlarm(CAM_OFFLINE);
 
     }
     else
@@ -929,11 +987,7 @@ void ChainController::handleCamInit(bool r_)
         _camAlarm = NO_ALARM;
         if(_algoAlarm == NO_ALARM)
         {
-            QByteArray data;
-            data.append(QChar(0));
-            net_parameter netp(NET_ACTIONS::WRITE_ALARM, CALLER::PROC_CTL);
-            netp.setValue(NET_PARAS::ALARM_MSG,data);
-            emit executeModbusDate(netp);
+            writeAlarm(NO_ALARM);
         }
     }
 }
