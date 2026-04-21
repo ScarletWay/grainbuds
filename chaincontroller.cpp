@@ -1261,13 +1261,13 @@ GX_STATUS ChainController::openDevice(int no_)
         if(stat == GX_STATUS_SUCCESS)
             SP_LOG_INFO("预估带宽:" + QString::number(nValue));
 
-        stat = GXSetFloat(_hDevice[0], GX_FLOAT_EXPOSURE_TIME,SP_GRAINBUDS_AM_EXP);
+        stat = GXSetFloat(_hDevice[0], GX_FLOAT_EXPOSURE_TIME,SP_GRAINBUDS_AM_EXP(_cameraSource));
         if(stat != GX_STATUS_SUCCESS)
         {
             SP_LOG_WARN("设置曝光失败");
         }
 
-        stat = GXSetFloat(_hDevice[0], GX_FLOAT_GAIN,SP_GRAINBUDS_AM_GAIN);
+        stat = GXSetFloat(_hDevice[0], GX_FLOAT_GAIN,SP_GRAINBUDS_AM_GAIN(_cameraSource));
         if(stat != GX_STATUS_SUCCESS)
         {
             SP_LOG_WARN("设置增益失败");
@@ -1865,16 +1865,16 @@ void ChainController::handleMeasure(cv::Mat& mat)
         }
         _aeState.backActualLight = bri;
 
-        // ⑥ Calculate soft gains
+        // ⑥ Calculate brightness compensation coefficients
         if(_aeState.standardIsFront)
         {
-            _aeState.frontSoftGain = 1.0;
-            _aeState.backSoftGain = SP_GRAINBUDS_BACK_TARGET_LIGHT / _aeState.backActualLight;
+            _aeState.frontCoef = 1.0;
+            _aeState.backCoef = SP_GRAINBUDS_BACK_TARGET_LIGHT / _aeState.backActualLight;
         }
         else
         {
-            _aeState.backSoftGain = 1.0;
-            _aeState.frontSoftGain = SP_GRAINBUDS_FRONT_TARGET_LIGHT / _aeState.frontActualLight;
+            _aeState.backCoef = 1.0;
+            _aeState.frontCoef = SP_GRAINBUDS_FRONT_TARGET_LIGHT / _aeState.frontActualLight;
         }
 
         // Validate final exposure range
@@ -1887,29 +1887,29 @@ void ChainController::handleMeasure(cv::Mat& mat)
             return;
         }
 
-        // Validate soft gains
-        if(_aeState.frontSoftGain > SP_GRAINBUDS_MAX_SOFT_GAIN)
+        // Validate brightness compensation coefficients
+        if(_aeState.frontCoef > SP_GRAINBUDS_MAX_SOFT_GAIN)
         {
-            autoExpFail(QString("正光软增益(%0)超出最大值(%1)")
-                .arg(_aeState.frontSoftGain).arg(SP_GRAINBUDS_MAX_SOFT_GAIN));
+            autoExpFail(QString("正光补偿系数(%0)超出最大值(%1)")
+                .arg(_aeState.frontCoef).arg(SP_GRAINBUDS_MAX_SOFT_GAIN));
             return;
         }
-        if(_aeState.backSoftGain > SP_GRAINBUDS_MAX_SOFT_GAIN)
+        if(_aeState.backCoef > SP_GRAINBUDS_MAX_SOFT_GAIN)
         {
-            autoExpFail(QString("背光软增益(%0)超出最大值(%1)")
-                .arg(_aeState.backSoftGain).arg(SP_GRAINBUDS_MAX_SOFT_GAIN));
+            autoExpFail(QString("背光补偿系数(%0)超出最大值(%1)")
+                .arg(_aeState.backCoef).arg(SP_GRAINBUDS_MAX_SOFT_GAIN));
             return;
         }
 
         // Success - save results
-        SP_LOG_INFO(QString("自动曝光完成: exp=%0, gain=%1, frontSoftGain=%2, backSoftGain=%3")
+        SP_LOG_INFO(QString("自动曝光完成: exp=%0, gain=%1, frontCoef=%2, backCoef=%3")
             .arg(_aeState.resultExp).arg(_aeState.resultGain)
-            .arg(_aeState.frontSoftGain).arg(_aeState.backSoftGain));
+            .arg(_aeState.frontCoef).arg(_aeState.backCoef));
 
-        SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setAmExp(_aeState.resultExp);
-        SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setAmGain(_aeState.resultGain);
-        SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setFrontSoftGain(_aeState.frontSoftGain);
-        SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setBackSoftGain(_aeState.backSoftGain);
+        SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setAmExp(_cameraSource, _aeState.resultExp);
+        SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setAmGain(_cameraSource, _aeState.resultGain);
+        SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setFrontCoef(_cameraSource, _aeState.frontCoef);
+        SP_VENUS_GRAINBUDS_SETTING_INSTANCE.setBackCoef(_cameraSource, _aeState.backCoef);
 
         // Close back light
         net_parameter netp_close(NET_ACTIONS::CLOSE_AM_LIGHT, CALLER::PROC_CTL);

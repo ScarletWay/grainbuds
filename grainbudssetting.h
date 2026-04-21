@@ -160,11 +160,11 @@ public:
     QString lineId();
 #define SP_GRAINBUDS_LINE_ID (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.lineId())
 
-    double amExp(); void setAmExp(double);
-#define SP_GRAINBUDS_AM_EXP (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.amExp())
+    double amExp(CameraSource source = CAM_LEFT); void setAmExp(CameraSource source, double);
+#define SP_GRAINBUDS_AM_EXP(src) (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.amExp((src)))
 
-    double amGain(); void setAmGain(double);
-#define SP_GRAINBUDS_AM_GAIN (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.amGain())
+    double amGain(CameraSource source = CAM_LEFT); void setAmGain(CameraSource source, double);
+#define SP_GRAINBUDS_AM_GAIN(src) (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.amGain((src)))
 
     float amLightMaxBri();
 #define SP_GRAINBUDS_AM_LIGHT_MAX_BRI (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.amLightMaxBri())
@@ -196,11 +196,11 @@ public:
     float frontLightMinBri();
 #define SP_GRAINBUDS_FRONT_LIGHT_MIN_BRI (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.frontLightMinBri())
 
-    double backCoef(); void setBackCoef(double);
-#define SP_GRAINBUDS_BACK_COEF (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.backCoef())
+    double backCoef(CameraSource source = CAM_LEFT); void setBackCoef(CameraSource source, double);
+#define SP_GRAINBUDS_BACK_COEF(src) (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.backCoef((src)))
 
-    double frontCoef(); void setFrontCoef(double);
-#define SP_GRAINBUDS_FRONT_COEF (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.frontCoef())
+    double frontCoef(CameraSource source = CAM_LEFT); void setFrontCoef(CameraSource source, double);
+#define SP_GRAINBUDS_FRONT_COEF(src) (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.frontCoef((src)))
 
     float standAcBri();
 #define SP_GRAINBUDS_STAND_AC_BRI (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.standAcBri())
@@ -254,12 +254,6 @@ public:
 
     int maxSearchCount();
 #define SP_GRAINBUDS_MAX_SEARCH_COUNT (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.maxSearchCount())
-
-    double frontSoftGain(); void setFrontSoftGain(double);
-#define SP_GRAINBUDS_FRONT_SOFT_GAIN (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.frontSoftGain())
-
-    double backSoftGain(); void setBackSoftGain(double);
-#define SP_GRAINBUDS_BACK_SOFT_GAIN (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.backSoftGain())
 
     void settingReset();
 

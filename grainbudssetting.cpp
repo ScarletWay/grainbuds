@@ -9,6 +9,33 @@
 #include "grainbudssetting.h"
 using namespace Speedpro::Venus::GrainBuds;
 
+namespace {
+
+QString cameraScopedKey(const QString& baseKey, CameraSource source)
+{
+    const QString prefix = source == CAM_LEFT ? QStringLiteral("left") : QStringLiteral("right");
+    if(baseKey == QStringLiteral("amExp"))
+        return prefix + QStringLiteral("Exp");
+    if(baseKey == QStringLiteral("amGain"))
+        return prefix + QStringLiteral("Gain");
+    return prefix + baseKey.left(1).toUpper() + baseKey.mid(1);
+}
+
+QString legacyCameraScopedKey(const QString& baseKey, CameraSource source)
+{
+    const QString prefix = source == CAM_LEFT ? QStringLiteral("left") : QStringLiteral("right");
+    return prefix + baseKey.left(1).toUpper() + baseKey.mid(1);
+}
+
+double readScopedDouble(QSettings* settings, const QString& baseKey, CameraSource source, double defaultValue)
+{
+    const QString scopedKey = cameraScopedKey(baseKey, source);
+    const QString legacyKey = legacyCameraScopedKey(baseKey, source);
+    return settings->value(scopedKey, settings->value(legacyKey, settings->value(baseKey, defaultValue))).toDouble();
+}
+
+}
+
 GrainBudsSetting::GrainBudsSetting(QObject * parent) : QObject (parent)
 {
     // set globle level dirs
@@ -381,26 +408,26 @@ double GrainBudsSetting::amMinBri()
     return getSetting("Camera","amMinBri").toDouble();
 }
 
-double GrainBudsSetting::amExp()
+double GrainBudsSetting::amExp(CameraSource source)
 {
-    return _settings->value("amExp",1).toDouble();
+    return readScopedDouble(_settings, QStringLiteral("amExp"), source, 1);
 }
 
-void GrainBudsSetting::setAmExp(double v_)
+void GrainBudsSetting::setAmExp(CameraSource source, double v_)
 {
-    _settings->setValue("amExp", v_);
+    _settings->setValue(cameraScopedKey(QStringLiteral("amExp"), source), v_);
     _settings->sync();
 }
 
 
-double GrainBudsSetting::amGain()
+double GrainBudsSetting::amGain(CameraSource source)
 {
-    return _settings->value("amGain",1).toDouble();
+    return readScopedDouble(_settings, QStringLiteral("amGain"), source, 1);
 }
 
-void GrainBudsSetting::setAmGain(double v_)
+void GrainBudsSetting::setAmGain(CameraSource source, double v_)
 {
-    _settings->setValue("amGain", v_);
+    _settings->setValue(cameraScopedKey(QStringLiteral("amGain"), source), v_);
     _settings->sync();
 }
 
@@ -449,25 +476,25 @@ float GrainBudsSetting::backLightMaxBri()
     return _settings->value("backLightMaxBri",0).toFloat();
 }
 
-double GrainBudsSetting::backCoef()
+double GrainBudsSetting::backCoef(CameraSource source)
 {
-    return _settings->value("backCoef",1).toDouble();
+    return readScopedDouble(_settings, QStringLiteral("backCoef"), source, 1);
 }
 
-void GrainBudsSetting::setBackCoef(double v_)
+void GrainBudsSetting::setBackCoef(CameraSource source, double v_)
 {
-    _settings->setValue("backCoef", v_);
+    _settings->setValue(cameraScopedKey(QStringLiteral("backCoef"), source), v_);
     _settings->sync();
 }
 
-double GrainBudsSetting::frontCoef()
+double GrainBudsSetting::frontCoef(CameraSource source)
 {
-    return _settings->value("frontCoef",1).toDouble();
+    return readScopedDouble(_settings, QStringLiteral("frontCoef"), source, 1);
 }
 
-void GrainBudsSetting::setFrontCoef(double v_)
+void GrainBudsSetting::setFrontCoef(CameraSource source, double v_)
 {
-    _settings->setValue("frontCoef", v_);
+    _settings->setValue(cameraScopedKey(QStringLiteral("frontCoef"), source), v_);
     _settings->sync();
 }
 
@@ -530,26 +557,4 @@ double GrainBudsSetting::maxSoftGain()
 int GrainBudsSetting::maxSearchCount()
 {
     return getSetting("Camera","maxSearchCount").toInt();
-}
-
-double GrainBudsSetting::frontSoftGain()
-{
-    return _settings->value("frontSoftGain",1.0).toDouble();
-}
-
-void GrainBudsSetting::setFrontSoftGain(double v_)
-{
-    _settings->setValue("frontSoftGain", v_);
-    _settings->sync();
-}
-
-double GrainBudsSetting::backSoftGain()
-{
-    return _settings->value("backSoftGain",1.0).toDouble();
-}
-
-void GrainBudsSetting::setBackSoftGain(double v_)
-{
-    _settings->setValue("backSoftGain", v_);
-    _settings->sync();
 }

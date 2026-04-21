@@ -118,9 +118,9 @@ struct AutoExpState
     // Measurement results
     double frontActualLight = 0;
     double backActualLight = 0;
-    // Soft gain results
-    double frontSoftGain = 1.0;
-    double backSoftGain = 1.0;
+    // Brightness compensation coefficients persisted to settings
+    double frontCoef = 1.0;
+    double backCoef = 1.0;
 
     void reset() { *this = AutoExpState(); }
 };

@@ -78,8 +78,8 @@ On match, the device index and MAC address are recorded for opening.
 | Buffer count | `GXSetAcqusitionBufferNumber()` | 20 frame buffers |
 | Trigger mode | `GXSetEnum(GX_ENUM_TRIGGER_MODE)` | `GX_TRIGGER_MODE_ON` |
 | Trigger source | `GXSetEnum(GX_ENUM_TRIGGER_SOURCE)` | `GX_TRIGGER_SOURCE_LINE0` (hardware) |
-| Exposure | `GXSetFloat(GX_FLOAT_EXPOSURE_TIME)` | From INI `amExp` |
-| Gain | `GXSetFloat(GX_FLOAT_GAIN)` | From INI `amGain` |
+| Exposure | `GXSetFloat(GX_FLOAT_EXPOSURE_TIME)` | From per-chain INI `leftExp` / `rightExp` |
+| Gain | `GXSetFloat(GX_FLOAT_GAIN)` | From per-chain INI `leftGain` / `rightGain` |
 | Bandwidth | `GXGetInt(GX_INT_ESTIMATED_BANDWIDTH)` | Monitor link speed |
 | Offline callback | `GXRegisterDeviceOfflineCallback()` | `OnDeviceOfflineCallbackFun` |
 | Frame callback | `GXRegisterCaptureCallback()` | `OnFrameCallbackFun` (device 0 only) |
@@ -284,8 +284,8 @@ Each `CameraPanel` has **two image labels**: `imglbl_ac` (frontlight) and `imglb
 
 | Parameter | INI Key | Range | Unit |
 |-----------|---------|-------|------|
-| Exposure Time | `amExp` | `amMinExp` (250) – `amMaxExp` (420) | μs (×100) |
-| Master Gain | `amGain` | `amMinGain` (1) – `amMaxGain` (11) | dB |
+| Exposure Time | `leftExp` / `rightExp` | `amMinExp` (250) – `amMaxExp` (420) | μs (×100) |
+| Master Gain | `leftGain` / `rightGain` | `amMinGain` (1) – `amMaxGain` (11) | dB |
 
 Set via `GXSetFloat(GX_FLOAT_EXPOSURE_TIME)` and `GXSetFloat(GX_FLOAT_GAIN)`.
 
@@ -359,7 +359,7 @@ float brightness = cv::mean(imgGray(roi)).val[0];
 2. **AC (Frontlight) Calibration:**
    - Open frontlight source
    - Measure brightness, compare to standard (`standAcBri` = 240)
-   - Calculate front/back coefficient (`frontCoef`, `backCoef`) for brightness compensation
+    - Calculate and persist chain-specific front/back coefficients for brightness compensation in algorithm preprocessing
 
 `setExpCamera()` iteratively calls `GXSetFloat(GX_FLOAT_EXPOSURE_TIME)` and `GXSetFloat(GX_FLOAT_GAIN)`, checking bounds from INI.
 
@@ -447,8 +447,8 @@ When `GX_FRAME_STATUS_INCOMPLETE` is received:
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `amExp` | 1 | Initial AM exposure |
-| `amGain` | 1 | Initial AM gain (dB) |
+| `leftExp` / `rightExp` | 1 | Initial exposure for left/right chain |
+| `leftGain` / `rightGain` | 1 | Initial gain (dB) for left/right chain |
 | `isAutoTrig` | false | false = hardware trigger, true = software trigger |
 | `isStream` | false | Stream mode enabled |
 | `briXpoint` | 0 | Brightness ROI center X |
@@ -457,8 +457,8 @@ When `GX_FRAME_STATUS_INCOMPLETE` is received:
 | `amLightMaxBri` | 80 | Runtime light max brightness |
 | `amLightMinBri` | 20 | Runtime light min brightness |
 | `standAcBri` | 240 | Standard AC (frontlight) brightness |
-| `backCoef` | 1 | Back light coefficient |
-| `frontCoef` | 1 | Front light coefficient |
+| `leftBackCoef` / `rightBackCoef` | 1 | Backlight brightness compensation coefficient for left/right chain AM algorithm |
+| `leftFrontCoef` / `rightFrontCoef` | 1 | Frontlight brightness compensation coefficient for left/right chain AC algorithm |
 | `camOffsetCnt` | 11 | Camera offset frame count |
 | `isShowImg` | true | Show camera image in UI |
 | `saveAllPic` | false | Save all captured images |

@@ -14,7 +14,7 @@
 | Back_Target_Light | 背光目标亮度 | 80 |
 | Light_Tolerance | 粗搜索亮度容差 | 10 |
 | Light_Tune_Tolerance | 精调亮度容差 | 4 |
-| Max_Soft_Gain | 最大软模拟增益 | 2.0 |
+| Max_Soft_Gain | 最大补偿系数 | 2.0 |
 | Max_Search_Count | 最大搜索次数（防死循环） | 1000 |
 
 ### 运行时变量
@@ -23,8 +23,8 @@
 |------|------|--------|
 | Result_Exposure | 最终曝光时间 | Default_Exposure |
 | Result_Gain | 最终增益 | Default_Gain |
-| Result_Front_Soft_Gain | 正光软增益 | 1.0 |
-| Result_Back_Soft_Gain | 背光软增益 | 1.0 |
+| Result_Front_Coef | 正光亮度补偿系数 | 1.0 |
+| Result_Back_Coef | 背光亮度补偿系数 | 1.0 |
 
 ## 主流程图 (Main Flowchart)
 
@@ -55,13 +55,13 @@ flowchart TD
     FLightOK -- NO --> FLightError([报错: 正光亮度获取异常])
     FLightOK -- YES --> BLightOK{背光亮度 > 0?}
     BLightOK -- NO --> BLightError([报错: 背光亮度获取异常])
-    BLightOK -- YES --> CalcSoft["⑥ 计算软增益<br/>标准侧软增益 = 1.0<br/>另一侧软增益 = 目标亮度 / 实际亮度"]
+    BLightOK -- YES --> CalcCoef["⑥ 计算亮度补偿系数<br/>标准侧系数 = 1.0<br/>另一侧系数 = 目标亮度 / 实际亮度"]
 
-    CalcSoft --> ValidExp{"曝光在允许范围内?<br/>(Min_Exp-20 ≤ Exp ≤ Max_Exp+20)"}
+    CalcCoef --> ValidExp{"曝光在允许范围内?<br/>(Min_Exp-20 ≤ Exp ≤ Max_Exp+20)"}
     ValidExp -- NO --> ExpError([报错: 最终曝光超出允许范围])
-    ValidExp -- YES --> ValidSoftGain{"软增益 ≤ Max_Soft_Gain?"}
-    ValidSoftGain -- NO --> SoftGainError([报错: 软增益超出允许范围])
-    ValidSoftGain -- YES --> Done([完成])
+    ValidExp -- YES --> ValidCoef{"补偿系数 ≤ Max_Soft_Gain?"}
+    ValidCoef -- NO --> CoefError([报错: 补偿系数超出允许范围])
+    ValidCoef -- YES --> Done([完成])
 ```
 
 ## 粗搜索子流程 Find_Best_Params_For_Target
@@ -130,14 +130,17 @@ flowchart TD
 - 收敛条件：**|亮度 - 目标| ≤ Light_Tune_Tolerance (4)**
 - 最多迭代 20 次，若未收敛则报错退出。
 
-### 4. 重新测量与软增益计算
+### 4. 重新测量与亮度补偿系数计算
 
 用精调后的最终硬件参数 `(Result_Exposure, Result_Gain)` 设置相机，分别测量正光和背光实际亮度：
 
-- 标准侧软增益固定为 **1.0**。
-- 另一侧软增益 = **目标亮度 / 实际亮度**。
+- 标准侧补偿系数固定为 **1.0**。
+- 另一侧补偿系数 = **目标亮度 / 实际亮度**。
+- 结果按链路写回对应配置项：左链使用 `leftExp`、`leftGain`、`leftFrontCoef`、`leftBackCoef`，右链使用 `rightExp`、`rightGain`、`rightFrontCoef`、`rightBackCoef`。
+- 后续在算法预处理阶段通过 `convertTo(..., coef)` 应用当前链路自己的补偿系数。
 
 ### 5. 结果校验
 
 - 最终曝光须在 **[Min_Exposure - 20, Max_Exposure + 20]** 范围内（允许精调微小偏差）。
-- 正光和背光软增益须 **≤ Max_Soft_Gain (2.0)**，否则报错（软增益过大会导致图像噪声严重放大）。
+- 正光和背光亮度测量值须 **> 0**，否则无法计算有效补偿系数。
+- 正光和背光补偿系数须 **≤ Max_Soft_Gain (2.0)**，防止后续图像预处理放大过度。
