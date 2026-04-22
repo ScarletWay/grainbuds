@@ -1117,8 +1117,16 @@ void GX_STDC ChainController::OnDeviceOfflineCallbackFun(void* pUserParam)
 {
     ChainController* self = static_cast<ChainController*>(pUserParam);
     SP_LOG_ERROR((self ? self->cameraLabel() : QStringLiteral("Unknown")) + " camera offline");
-    if(self)
-        emit self->handleCameraOffline(0);
+    if(!self)
+        return;
+
+    // The SDK invokes this callback from its own thread, so queue camera
+    // recovery back to the ChainController thread before touching Qt timers.
+    QMetaObject::invokeMethod(
+        self,
+        "handleCameraOffline",
+        Qt::QueuedConnection,
+        Q_ARG(int, 0));
     return;
 }
 
@@ -1463,7 +1471,8 @@ void ChainController::handleCameraOffline(int)
 {
     _camReady = false;
     handleCamInit(false);
-    _findCamTimer->start();
+    if(_findCamTimer && !_findCamTimer->isActive())
+        _findCamTimer->start();
 }
 
 void ChainController::triggerOnce()
@@ -1983,5 +1992,4 @@ bool ChainController::setExpCamera(ALGO_TYPE t_, cv::Mat& mat)
     }
     return !_setExpMode; // true if finished (success or fail)
 }
-
 
