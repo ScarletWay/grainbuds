@@ -130,18 +130,18 @@ The algorithm returns a result code (0–6) that encodes **both quality and stic
 
 | Code | Quality      | Stick Head Direction |
 |------|-------------|----------------------|
-| **6** | Good         | Left                |
-| **5** | Good         | Right               |
-| **4** | Second Level | Left                |
-| **3** | Second Level | Right               |
-| **2** | Bad          | Left                |
-| **1** | Bad          | Right               |
+| **6** | Bad / 差档    | Left                |
+| **5** | Bad / 差档    | Right               |
+| **4** | Mid / 中档    | Left                |
+| **3** | Mid / 中档    | Right               |
+| **2** | Top / 最优    | Left                |
+| **1** | Top / 最优    | Right               |
 | **0** | No Stick     | N/A                 |
 
 ### Encoding Scheme
 
 The code encodes two pieces of information:
-- **Quality rank**: `(code - 1) / 2 + 1` for code > 0 → 1 (bad), 2 (second), 3 (good)
+- **Quality rank**: `(code - 1) / 2 + 1` for code > 0 → 1 (top/最优), 2 (mid/中档), 3 (bad/差档)
 - **Direction**: even codes = head left, odd codes = head right (for code > 0)
 
 ### Result Combination Logic
@@ -150,12 +150,12 @@ When both the AM result and AC result are available for a stick (both `_amlvlLis
 
 1. Take the first pending result from each list.
 2. If either result indicates a camera/algo error (negative level), fall back to `SP_GRAINBUDS_DEFAULT_ALGO_LVL`.
-3. Extract quality rank from each: rank 0 (no stick), 1 (bad), 2 (second), 3 (good).
+3. Extract quality rank from each: rank 0 (no stick), 1 (top/最优), 2 (mid/中档), 3 (bad/差档).
 4. Determine stick head direction from the non-zero result (both should agree).
-5. Take the **worse quality** (lower rank). If one algo sees no stick but the other detects one, use the detected result.
+5. Take the **worse quality** (higher rank). If one algo sees no stick but the other detects one, use the detected result.
 6. Re-encode the combined quality rank + direction back into a 0–6 protocol code.
 7. The final level is sent to the chain machine PLC via Modbus TCP.
-8. The `stickLevel` signal updates the MainWindow statistics (good = level 5 or 6).
+8. The `stickLevel` signal updates the MainWindow statistics (qualified = levels 1–4; bad/差档 = levels 5–6).
 
 ## 4. Software Architecture Layers
 
@@ -291,7 +291,7 @@ The controller monitors for anomalies and sends alarm codes to the PLC via Modbu
 | 241        | AC (color) light off   |
 | 242        | AM (mono) light off    |
 | 243        | Residual material      |
-| 244        | Quality unusual (consecutive Second/Bad results; Best resets) |
+| 244        | Quality unusual (consecutive Mid/Bad results; Top resets) |
 | 245        | Incomplete frame       |
 | 246        | Trigger error          |
 | 247        | Light error (brightness out of range) |

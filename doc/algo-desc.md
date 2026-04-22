@@ -47,20 +47,20 @@ enum {
 
 The combined result sent to PLC encodes both quality and head direction. Lower PLC value = better product quality.
 
-> **Note:** The algo level naming (0=Best, 3=Bad) directly corresponds to PLC quality terms: Best (rank 1, PLC 1–2), Second (rank 2, PLC 3–4), Bad (rank 3, PLC 5–6). Algo level 0 (Best) → PLC rank 1 (Best), algo level 3 (Bad) → PLC rank 3 (Bad).
+> **Note:** The combined PLC quality mapping is unified as: Top/最优 (codes 1–2), Mid/中档 (codes 3–4), Bad/差档 (codes 5–6). Algo level 0 maps to Top/最优, algo levels 1–2 map to Mid/中档, and algo level 3 maps to Bad/差档.
 
 | PLC Value | Quality (PLC) | Head Direction |
 |-----------|---------------|----------------|
-| 6         | Bad           | Left           |
-| 5         | Bad           | Right          |
-| 4         | Second        | Left           |
-| 3         | Second        | Right          |
-| 2         | Best          | Left           |
-| 1         | Best          | Right          |
+| 6         | Bad / 差档    | Left           |
+| 5         | Bad / 差档    | Right          |
+| 4         | Mid / 中档    | Left           |
+| 3         | Mid / 中档    | Right          |
+| 2         | Top / 最优    | Left           |
+| 1         | Top / 最优    | Right          |
 | 0         | No stick      | —              |
 
 ## Mapping: Algo Level → PLC Value
 
-1. Map algo level to quality rank: `-2`→0 (no stick), `0`→1 (bad), `{1,2}`→2 (second), `3`→3 (good). Levels `-1`, `-3`, `-4` are errors and fall back to the default level.
+1. Map algo level to quality rank: `-2`→0 (no stick), `0`→1 (Top / 最优), `{1,2}`→2 (Mid / 中档), `3`→3 (Bad / 差档). Levels `-1`, `-3`, `-4` are errors and fall back to the default level.
 2. Read head direction from `res.stat & 0x20`: clear = right, set = left
 3. Encode: `plc_value = rank * 2 - (headLeft ? 0 : 1)`

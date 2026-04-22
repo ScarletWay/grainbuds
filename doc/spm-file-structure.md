@@ -57,7 +57,7 @@ Each product type's `chain.json` contains the chain machine settings:
 | Field          | Type   | Description                                   |
 |----------------|--------|-----------------------------------------------|
 | `slaveAddr`    | string | Modbus slave address of the chain machine     |
-| `contDefCnt`   | string | Threshold for consecutive Second/Bad results before `QUALITY_UNUSUAL`; Best resets the counter |
+| `contDefCnt`   | string | Threshold for consecutive Mid/Bad results before `QUALITY_UNUSUAL`; Top resets the counter |
 | `camOffsetCnt` | string | Camera offset count for chain synchronization |
 
 ## blindgrab.bin

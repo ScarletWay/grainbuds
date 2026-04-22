@@ -435,12 +435,12 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
     else
     {
         //如果有两个相机结果都不为空，则将计算最终等级并添加到等级列表
-        // Algo output levels: -2=no stick, -1=abnormal, 0=best, 1,2=good, 3=bad
+        // Algo output levels: -2=no stick, -1=abnormal, 0=最优, 1/2=中档, 3=差档
         // Head direction: res.stat bit 5 (0x20): clear=right, set=left
         // PLC protocol (lower value = better product quality):
-        // 2: best, head left    1: best, head right
-        // 4: second, head left  3: second, head right
-        // 6: bad, head left     5: bad, head right
+        // 2: 最优, head left    1: 最优, head right
+        // 4: 中档, head left    3: 中档, head right
+        // 6: 差档, head left    5: 差档, head right
         // 0: no stick
         while(!_amlvlList.isEmpty() && !_aclvlList.isEmpty())
         {
@@ -449,7 +449,7 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
 
             int lvl_am = amRes.level;
             int lvl_ac = acRes.level;
-            // // TEST: force algo level to 0 (best) to debug PLC quality abnormal alarm
+            // // TEST: force algo level to 0 (top grade) to debug PLC quality abnormal alarm
             // if (lvl_am >= 0) lvl_am = 0;
             // if (lvl_ac >= 0) lvl_ac = 0;
             const int raw_lvl_am = lvl_am;
@@ -487,12 +487,12 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
                 else
                 {
                 // Map algo level to PLC quality rank:
-                // -2 (no stick)→0, 0→1 (best), {1,2}→2 (second), 3→3 (bad)
+                // -2 (no stick)→0, 0→1 (最优), {1,2}→2 (中档), 3→3 (差档)
                 auto qualityRank = [](int algoLvl) -> int {
                     if(algoLvl == -2) return 0;  // no stick (empty)
-                    if(algoLvl == 0)  return 1;  // best (PLC)
-                    if(algoLvl <= 2)  return 2;  // second (PLC)
-                    return 3;                    // bad  (PLC)
+                    if(algoLvl == 0)  return 1;  // top grade (PLC)
+                    if(algoLvl <= 2)  return 2;  // mid grade (PLC)
+                    return 3;                    // bad grade (PLC)
                 };
                 int q_am = qualityRank(lvl_am);
                 int q_ac = qualityRank(lvl_ac);
@@ -509,14 +509,14 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
                     }
                     else
                     {
-                        // Take worse quality (lower rank); if one is 0 (no stick), use the other
+                        // Take worse quality (higher rank); if one is 0 (no stick), use the other
                         int q;
                         if (q_am == 0) q = q_ac;
                         else if (q_ac == 0) q = q_am;
-                        else q = std::min(q_am, q_ac);
+                        else q = std::max(q_am, q_ac);
 
                         // Encode back: rank + direction → PLC protocol level
-                        // 2/1: best L/R, 4/3: second L/R, 6/5: bad L/R, 0: no stick
+                        // 2/1: 最优 L/R, 4/3: 中档 L/R, 6/5: 差档 L/R, 0: no stick
                         lvl = q * 2 - (headLeft ? 0 : 1);
                     }
                 }
@@ -537,8 +537,8 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
 
             emit stickLevel(lvl, raw_lvl_ac, raw_lvl_am);
 
-            // QUALITY_UNUSUAL counts consecutive PLC Second/Bad results and resets on Best.
-            if(lvl >= 1 && lvl <= 2) // best quality product (PLC "Best")
+            // QUALITY_UNUSUAL counts consecutive PLC 中档/差档 results and resets on 最优.
+            if(lvl >= 1 && lvl <= 2) // top grade product (PLC 1/2)
             {
                 _contDefCnt = 0;
                 if(_algoAlarm == QUALITY_UNUSUAL)
@@ -546,7 +546,7 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
                     _algoAlarm = NO_ALARM;
                 }
             }
-            else if(lvl >= 3 && lvl <= 6) // second or bad quality product (PLC "Second" or "Bad")
+            else if(lvl >= 3 && lvl <= 6) // mid or bad grade product (PLC 3/4 or 5/6)
             {
                 _contDefCnt++;
             }
