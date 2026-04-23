@@ -39,7 +39,7 @@
 #include <signal.h>
 #include <grainbudsconstants.h>
 #include "grainbudssetting.h"
-#include <log4qt/inc.h>
+#include "loggingmanager.h"
 #include "spdiroperation.h"
 #include "mbcrc.h"
 

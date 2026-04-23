@@ -12,7 +12,7 @@
 #include "licensetimeguard.h"
 #include <QCloseEvent>
 #include <QMessageBox>
-#include "libs/log4qt/inc.h"
+#include "loggingmanager.h"
 
 LicenseDialog::LicenseDialog(LicenseManager *licenseManager,
                              LicenseTimeGuard *timeGuard,

@@ -348,11 +348,6 @@ QString GrainBudsSetting::getCamNames()
     return getSetting("Camera","camNames").toString();
 }
 
-QString GrainBudsSetting::getLogLevel()
-{
-    return _settings->value("logLevel").toString();
-}
-
 QString GrainBudsSetting::devId()
 {
     return _settings->value("devId","").toString();

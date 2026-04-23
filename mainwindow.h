@@ -33,10 +33,6 @@ class SettingsDialog;
 #include <opencv2/opencv.hpp>
 
 
-#include "log4qt/logger.h"
-#include "log4qt/patternlayout.h"
-#include "log4qt/dailyrollingfileappender.h"
-
 namespace Ui {
 class MainWindow;
 }

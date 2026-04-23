@@ -30,6 +30,7 @@ LIBS+= -lgxiapi
 
 SOURCES += main.cpp\
         mainwindow.cpp \
+    loggingmanager.cpp \
     imagelabel.cpp \
     grainbudssetting.cpp \
     grainbudscontroller.cpp \
@@ -56,6 +57,7 @@ SOURCES += main.cpp\
     imagehandler.cpp
 
 HEADERS  += mainwindow.h \
+    loggingmanager.h \
     unistdclose.h \
     stable.h \
     imagelabel.h \

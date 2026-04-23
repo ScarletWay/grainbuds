@@ -14,7 +14,7 @@
 #include <QMessageAuthenticationCode>
 #include <QDebug>
 #include <QDir>
-#include "libs/log4qt/inc.h"
+#include "loggingmanager.h"
 
 // The runtime file stores the last-known system time.
 // Format: two lines — ISO datetime string, then its HMAC for integrity.

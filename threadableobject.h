@@ -17,7 +17,6 @@ namespace Speedpro { namespace Venus { namespace Adapter {
 
 class ThreadableObject : public QObject, public IThreadable
 {
-    INITIATE_LOG4QT(ThreadableObject)
     Q_OBJECT
 
 public:

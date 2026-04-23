@@ -15,8 +15,7 @@
 #include <QtWidgets>
 #include <QtNetwork/QNetworkInterface>
 
-//log4qt library
-#include <log4qt/inc.h>
+#include "../loggingmanager.h"
 
 #define SP_VENUS_CODE_NAME ("UTF-8")
 

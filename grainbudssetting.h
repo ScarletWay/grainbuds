@@ -148,9 +148,6 @@ public:
     QString getCamNames();
 #define SP_GRAINBUDS_GET_CAMNAMES (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.getCamNames())
 
-    QString getLogLevel();
-#define SP_GRAINBUDS_GET_LOG_LEVEL (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.getLogLevel())
-
     QString devId();
 #define SP_GRAINBUDS_DEV_ID (SP_VENUS_GRAINBUDS_SETTING_INSTANCE.devId())
 

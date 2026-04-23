@@ -11,6 +11,7 @@
 #include "licensetimeguard.h"
 #include "licensemanager.h"
 #include "licensedialog.h"
+#include "loggingmanager.h"
 #include "settingsdialog.h"
 #include <QSettings>
 #include <QCloseEvent>
@@ -21,20 +22,6 @@
 
 extern char * VERSION;
 extern std::atomic_flag isbusy;
-
-extern Log4Qt::Logger * _logger;
-
-const QMap<QString, Log4Qt::Level::Value> Log_Level_map = {
-    { "ALL" ,   Log4Qt::Level::ALL_INT   },
-    { "TRACE"    ,   Log4Qt::Level::TRACE_INT      },
-    { "DEBUG"    ,   Log4Qt::Level::DEBUG_INT   },
-    { "INFO"    ,   Log4Qt::Level::INFO_INT   },
-    { "WARN"    ,   Log4Qt::Level::WARN_INT      },
-    { "ERROR"    ,   Log4Qt::Level::ERROR_INT  },
-    { "FATAL"   ,   Log4Qt::Level::FATAL_INT   },
-    { "OFF"    ,   Log4Qt::Level::OFF_INT     }
-};
-
 
 MainWindow::MainWindow(LicenseTimeGuard *timeGuard, LicenseManager *licenseManager, QWidget *parent) :
     QMainWindow(parent),
@@ -87,8 +74,6 @@ MainWindow::MainWindow(LicenseTimeGuard *timeGuard, LicenseManager *licenseManag
     ui->lbl_clock->setText(QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss"));
 
     //log
-    _logger = Log4Qt::Logger::rootLogger();
-    _logger->setLevel(Log_Level_map.value(SP_GRAINBUDS_GET_LOG_LEVEL, Log4Qt::Level::INFO_INT));
     updateLogPath();
     connect(logTimer, &QTimer::timeout, this, &MainWindow::updateLogPath);
     logTimer->setInterval(5 * 60 * 1000);
@@ -422,22 +407,23 @@ void MainWindow::terminate()
 
 void MainWindow::updateLogPath()
 {
-    QDir dir;
-    QString path = QCoreApplication::applicationDirPath() + "/logs/";
-    if(!dir.mkpath(path))
-        SP_LOG_WARN("log path create fail");
-    if(_logPath.isEmpty() || _logPath.compare(path) != 0)
-    {
-        _logPath = path;
-        _logger->removeAllAppenders();
-        Log4Qt::PatternLayout * lay=new Log4Qt::PatternLayout(Log4Qt::PatternLayout::TTCC_CONVERSION_PATTERN);
-        lay->setConversionPattern("%-d{MM-dd HH:mm:ss.zzz} [%c]-[%p] %m%n");
-        lay->activateOptions();
+    const QString ramdisk = QDir::cleanPath(SP_GRAINBUDS_RAMDISK_PATH);
+    const QFileInfo info(ramdisk);
+    const QString logDir = (info.exists() && info.isDir())
+                               ? QDir(ramdisk).filePath(QStringLiteral("logs"))
+                               : QString();
 
-        Log4Qt::DailyRollingFileAppender* apend= new Log4Qt::DailyRollingFileAppender(lay,path+"/xm.log","yyyy-MM-dd'.log'");
-        apend->setAppendFile(true);
-        apend->activateOptions();
-        _logger->addAppender(apend);
+    const QString oldRoot = LoggingManager::logRoot();
+    if (!LoggingManager::refresh(logDir)) {
+        SP_LOG_WARN("log path create fail");
+        return;
+    }
+
+    const QString newRoot = LoggingManager::logRoot();
+    if (_logPath != newRoot) {
+        _logPath = newRoot;
+        if (!_logPath.isEmpty())
+            SP_LOG_INFO("log path switched to: " + LoggingManager::logFilePath());
     }
 }
 

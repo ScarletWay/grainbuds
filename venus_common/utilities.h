@@ -15,7 +15,6 @@ namespace Speedpro { namespace Venus { namespace Common {
 
 class Utilities
 {
-    INITIATE_LOG4QT(Utilities)
 public:
     /*
      * Convert QList<T> to array

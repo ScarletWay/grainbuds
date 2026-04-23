@@ -28,7 +28,6 @@ enum MODBUS_TYPE
 
 class net_module : public ThreadableObject
 {
-    INITIATE_LOG4QT(net_module)
     Q_OBJECT
 
 public:

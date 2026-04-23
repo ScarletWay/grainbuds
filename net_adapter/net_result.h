@@ -73,8 +73,6 @@ struct CCD_CONFIG
 
 class net_result : public iResult<NET_RESULTS>
 {
-    INITIATE_LOG4QT(net_result)
-
 public:
     net_result();
     net_result(int);

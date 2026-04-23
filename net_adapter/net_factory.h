@@ -21,7 +21,6 @@ enum NET_ADAPTER_TYPE
 
 class net_Factory : public QObject
 {
-    INITIATE_LOG4QT(net_Factory)
     Q_OBJECT
 
 public:

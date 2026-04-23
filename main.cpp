@@ -7,6 +7,7 @@
 **
 **************************************************************************/
 #include "mainwindow.h"
+#include "loggingmanager.h"
 #include "licensetimeguard.h"
 #include "licensemanager.h"
 #include <QApplication>
@@ -20,8 +21,7 @@
 #define CURRENTVERSION "26.04.23"
 char * VERSION;
 
-int logLvl = 0; // 0 means no log
-Log4Qt::Logger * _logger = nullptr;
+
 int main(int argc, char *argv[])
 {
     chdir(dirname(argv[0]));
@@ -38,25 +38,21 @@ int main(int argc, char *argv[])
     QApplication a(argc, argv);
     a.setWindowIcon(QIcon(":/xm_icon.png"));
 
-    // retrieve log level from command line
-    foreach(QString s, QCoreApplication::arguments())
-    {
-        if (s.startsWith("-log"))
-        {
-            bool isok = false;
-            int lvl = s.replace("-log", "").toInt(&isok);
-            if (isok)
-                logLvl = lvl;
-            break;
-        }
-    }
-
     // set application text codec and font
     QTextCodec::setCodecForLocale(QTextCodec::codecForName("UTF-8"));
 #ifdef _XILINX
     QFont font("WenQuanYi Micro Hei", 14);
     a.setFont(font);
 #endif
+
+    {
+        const QString ramdisk = QDir::cleanPath(SP_GRAINBUDS_RAMDISK_PATH);
+        const QFileInfo info(ramdisk);
+        const QString logDir = (info.exists() && info.isDir())
+                                   ? QDir(ramdisk).filePath(QStringLiteral("logs"))
+                                   : QString();
+        LoggingManager::install(logDir, QStringLiteral("xm.log"));
+    }
 
     // License manager and time guard
     QSettings appSettings("grainbuds.ini", QSettings::IniFormat);

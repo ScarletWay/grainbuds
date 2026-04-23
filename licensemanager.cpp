@@ -10,7 +10,7 @@
 #include <QFile>
 #include <QTextStream>
 #include <QDebug>
-#include "libs/log4qt/inc.h"
+#include "loggingmanager.h"
 
 LicenseManager::LicenseManager(QSettings *settings, QObject *parent)
     : QObject(parent)

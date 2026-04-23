@@ -1,4 +1,3 @@
-include($$PWD/log4qt/log4qt.pri)
 #include($$PWD/qtcsv/qtcsv.pri)
 #include($$PWD/qntp/qntp.pri)
 
