@@ -134,26 +134,26 @@ The lower 12 bits encode both **quality level** and **stick head direction**:
 
 | Code | Quality        | Head Direction |
 |------|----------------|----------------|
-| 6    | Bad            | Left           |
-| 5    | Bad            | Right          |
-| 4    | Second         | Left           |
-| 3    | Second         | Right          |
-| 2    | Best           | Left           |
-| 1    | Best           | Right          |
+| 6    | Bad / 差档     | Left           |
+| 5    | Bad / 差档     | Right          |
+| 4    | Mid / 中档     | Left           |
+| 3    | Mid / 中档     | Right          |
+| 2    | Top / 最优     | Left           |
+| 1    | Top / 最优     | Right          |
 | 0    | No Stick       | N/A            |
 
 **Encoding rule:** `code = quality_rank * 2 - (headLeft ? 0 : 1)`
 
-Where `quality_rank`: 3 = bad, 2 = second, 1 = best, 0 = no stick.
+Where `quality_rank`: 3 = bad/差档, 2 = mid/中档, 1 = top/最优, 0 = no stick.
 
-> **Note:** The algo output levels directly correspond to PLC quality ranks: algo level 0 (Best) → PLC rank 1 (Best), algo level 3 (Bad) → PLC rank 3 (Bad). See [algo-desc.md](algo-desc.md) for the full mapping.
+> **Note:** The final PLC quality mapping is unified as 1–2 = Top/最优, 3–4 = Mid/中档, 5–6 = Bad/差档. See [algo-desc.md](algo-desc.md) for the full mapping.
 
 **Modbus data format:** 1 holding register (16 bits) written to address 68:
 - b[15]: `1` (new result flag)
 - b[14:12]: `001` (result count = 1)
 - b[11:0]: result code (0–6)
 
-Example: Bad quality, head left (code 6) → `0x9006` (`1 001 0000 0000 0110`)
+Example: Bad/差档 quality, head left (code 6) → `0x9006` (`1 001 0000 0000 0110`)
 
 ---
 
@@ -207,7 +207,7 @@ else if (lvl_ac != -2) headLeft = (acRes.res.stat & 0x20);
 if (lvl_ac == -2 && lvl_am == -1) {
     lvl = 0;
 }
-// 2. 其他只要任一侧为异常(-1)，最终按 bad 输出
+// 2. 其他只要任一侧为异常(-1)，最终按差档输出
 else if (lvl_am == -1 || lvl_ac == -1) {
     lvl = headLeft ? 6 : 5;
 }
@@ -221,7 +221,7 @@ else {
         lvl = SP_GRAINBUDS_DEFAULT_ALGO_LVL;
     }
     else {
-        // 4. 正常等级映射：-2→0, 0→1(best), 1/2→2(second), 3→3(bad)
+        // 4. 正常等级映射：-2→0, 0→1(最优), 1/2→2(中档), 3→3(差档)
         auto qualityRank = [](int algoLvl) -> int {
             if (algoLvl == -2) return 0;
             if (algoLvl == 0)  return 1;
@@ -237,7 +237,7 @@ else {
             int q;
             if (q_am == 0) q = q_ac;
         else if (q_ac == 0) q = q_am;
-        else q = std::min(q_am, q_ac);
+        else q = std::max(q_am, q_ac);
 
         // 6. Encode back to protocol
         lvl = q * 2 - (headLeft ? 0 : 1);

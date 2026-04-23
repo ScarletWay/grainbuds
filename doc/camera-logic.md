@@ -405,7 +405,7 @@ Main Thread (Qt Event Loop)
 | 241 | `AC_LIGHT_OFF` | Frontlight off | Algorithm returns level = −4 |
 | 242 | `AM_LIGHT_OFF` | Backlight off | Algorithm returns level = −4 |
 | 243 | `RES_MATE` | Leftover material detected | `res.stat & 0x8` for 3 consecutive frames |
-| 244 | `QUALITY_UNUSUAL` | Defect rate too high | More than `contDefCnt` consecutive Second/Bad sticks; Best resets the counter |
+| 244 | `QUALITY_UNUSUAL` | Defect rate too high | More than `contDefCnt` consecutive Mid/Bad sticks; Top resets the counter |
 | 245 | `INCOMP_FRAME` | Incomplete frame received | >2 consecutive `GX_FRAME_STATUS_INCOMPLETE` |
 | 246 | `TRIG_ERR` | Trigger synchronization error | Wrong frame count per cycle |
 | 247 | `LIGHT_ERR` | Brightness out of range | Average brightness > 80 or < 20 |

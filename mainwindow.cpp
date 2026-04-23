@@ -535,8 +535,8 @@ void MainWindow::handleSticklvl(CameraSource src, int finalLevel, int frontLevel
     CameraPanel & panel = panelFor(src);
     auto formatDisplayLevel = [](int level, bool isFinal) -> QString {
         if(isFinal)
-            return level == 0 ? QStringLiteral("----") : QString::number(level);
-        return level == -2 ? QStringLiteral("----") : QString::number(level);
+            return level == 0 ? QStringLiteral("--") : QString::number(level);
+        return level == -2 ? QStringLiteral("--") : QString::number(level);
     };
 
     const QString resultText = QStringLiteral("综合结果%1，正光%2，背光%3")
@@ -547,11 +547,11 @@ void MainWindow::handleSticklvl(CameraSource src, int finalLevel, int frontLevel
     SP_LOG_INFO(resultText);
     panel.txt_spMsg->verticalScrollBar()->setValue(panel.txt_spMsg->verticalScrollBar()->maximum());
 
-    // Algo result protocol: 0=no stick, 1-2=best, 3-4=good, 5-6=bad
+    // Algo result protocol: 0=no stick, 1-2=最优, 3-4=中档, 5-6=差档
     if(finalLevel >= 1) // valid stick (not 0/no-stick)
     {
         panel.totalcnt++;
-        if(finalLevel <= 4) // good (1-4: best + good)
+        if(finalLevel <= 4) // good count includes 最优 + 中档
             panel.goodcnt++;
 
         updateStatic(panel);
