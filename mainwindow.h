@@ -94,8 +94,6 @@ private slots:
     void updateLogPath();
     void on_pushButton_clicked();
 
-    void on_btn_reboot_clicked();
-
 
 
     void updateOutput();

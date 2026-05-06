@@ -479,14 +479,6 @@ void MainWindow::handleShowImage(CameraSource src, const QImage &image, ALGO_TYP
     }
 }
 
-void MainWindow::on_btn_reboot_clicked()
-{
-    QString program = QApplication::applicationFilePath();
-    QStringList arguments = QApplication::arguments();
-    QString workingDirectory = QDir::currentPath();
-    QProcess::startDetached(program, arguments, workingDirectory);
-    QApplication::exit();
-}
 
 bool MainWindow::isDirExist(QString fullPath)
 {

@@ -785,13 +785,6 @@
         <item>
          <widget class="QPushButton" name="pushButton">
           <property name="text">
-           <string>关闭</string>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QPushButton" name="btn_reboot">
-          <property name="text">
            <string>重启</string>
           </property>
          </widget>
