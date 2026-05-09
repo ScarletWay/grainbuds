@@ -18,7 +18,7 @@
 #include <libgen.h>
 
 // 26.3.19 first release version
-#define CURRENTVERSION "26.04.23"
+#define CURRENTVERSION "26.05.09"
 char * VERSION;
 
 

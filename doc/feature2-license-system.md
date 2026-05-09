@@ -220,18 +220,21 @@ signals:
 };
 ```
 
-#### Runtime File (`.sp_calib.dat`)
-Stored in the application directory. Filename is intentionally obscure to avoid revealing license logic. Contains two lines:
+#### Runtime Files (`.sp_calib.dat` / `.sp_calib.dat.tmp`)
+Stored in the application directory. The visible runtime record is `.sp_calib.dat`; `.sp_calib.dat.tmp` is a recovery file used during atomic replacement. The filename is intentionally obscure to avoid revealing license logic. Each file contains two lines:
 1. ISO 8601 datetime of the last recorded system time
 2. HMAC (SHA-256) of the datetime for integrity verification
 
+On read, `LicenseTimeGuard` checks both files. If one copy is corrupt, has an invalid HMAC, or contains a timestamp that is unreasonably ahead of the current system time, the other copy is used if valid. If both are valid, the newer reasonable timestamp is chosen.
+
 #### Behavior
-1. **On license activation:** `recordActivationTime()` verifies that the current system time is at least ~2 minutes (110 seconds) after the last recorded time. Returns `false` if the interval is too short (prevents rapid manipulation). Writes the current datetime on success.
-2. **Background timer:** Every 2 minutes, `writeCurrentTime()` writes the current datetime to the file (overwriting). It also performs a runtime tampering check (compares current time against last recorded time). If tampering is detected at runtime, it sets `_timeTampered`, stops the timer, and emits `timeTamperingDetected()`. Additionally emits `daysRemainingUpdated(int)` each cycle using `LicenseManager::daysRemaining()`.
+1. **On license activation:** `recordActivationTime()` verifies that the current system time is at least ~2 minutes (110 seconds) after the last recorded time. Returns `false` if the interval is too short (prevents rapid manipulation). On success it writes the new timestamp using the durable path: write `.tmp`, `fsync()` the file, `rename()` over `.sp_calib.dat`, then `fsync()` the parent directory.
+2. **Background timer:** Every 2 minutes, `writeCurrentTime()` writes the current datetime using the lighter runtime path: write `.tmp`, `fsync()` the file, then `rename()` over `.sp_calib.dat` without a directory `fsync()`. It also performs a runtime tampering check (compares current time against last recorded time). If tampering is detected at runtime, it sets `_timeTampered`, stops the timer, and emits `timeTamperingDetected()`. Additionally emits `daysRemainingUpdated(int)` each cycle using `LicenseManager::daysRemaining()`.
 3. **On startup:** `checkTimeIntegrity()` reads the file and compares:
    - If system time is more than **5 minutes** earlier than the last recorded time → **tampering detected** → sets `_timeTampered` flag. A 5-minute tolerance (`TIME_DRIFT_TOLERANCE_SECS = 300`) is allowed to handle NTP corrections.
-   - If file is corrupt or HMAC mismatch → treated as tampering.
-   - If no file exists → first run, check passes.
+    - If one runtime file is corrupt or has an HMAC mismatch, the other file is used if valid.
+    - If both runtime files are invalid, missing, or unreasonable → treated as tampering when a record should exist.
+    - If neither file exists → first run, check passes.
 4. **On tampering detected:** Shows a generic "系统环境异常" (System environment abnormal) message box — no details are exposed to the customer. The app continues to show but with:
    - License label displayed in **red** text ("License: 异常")
    - Inspection flow (camera controllers) **not started**
@@ -260,7 +263,7 @@ Stored in the application directory. Filename is intentionally obscure to avoid 
 - Machine-id binding prevents key sharing between machines.
 - Brute-force validation (~18,263 iterations of SHA-256 for 50 years of daily dates) is trivially fast.
 - The salt "SPXM" is embedded in the binary — acceptable for this use case.
-- **Time tampering detection:** `LicenseTimeGuard` records runtime timestamps with HMAC integrity checks in an obscurely-named file (`.sp_calib.dat`). Rolling back the system clock by more than 5 minutes causes the app to enter degraded mode (red label, no inspection) on next startup. The `recordActivationTime()` method also requires at least ~2 minutes since the last recorded time to prevent rapid manipulation. Runtime tampering (clock rolled back while app is running) is also detected every 2 minutes, immediately stopping inspection.
+- **Time tampering detection:** `LicenseTimeGuard` records runtime timestamps with HMAC integrity checks in an obscurely-named runtime file pair (`.sp_calib.dat` and `.sp_calib.dat.tmp`). Startup recovery checks both copies and prefers the newest reasonable valid timestamp. Rolling back the system clock by more than 5 minutes causes the app to enter degraded mode (red label, no inspection) on next startup. The `recordActivationTime()` method also requires at least ~2 minutes since the last recorded time to prevent rapid manipulation. Activation writes use full durability (`fsync` on file and directory), while periodic runtime writes use a lighter `fsync`-file-plus-rename path. Runtime tampering (clock rolled back while app is running) is also detected every 2 minutes, immediately stopping inspection.
 
 ## License Generation Tool
 A separate command-line tool or script for generating license codes:

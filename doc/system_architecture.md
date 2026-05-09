@@ -215,7 +215,7 @@ When both the AM result and AC result are available for a stick (both `_amlvlLis
 - See [Feature 2: License System](feature2-license-system.md) for detailed design.
 - **LicenseManager** — validates license codes (SHA-256, machine-id-short binding), tracks expiry via `grainbuds.ini`.
 - **LicenseDialog** — non-closable activation window shown when no valid license exists.
-- **LicenseTimeGuard** — background worker that detects system clock tampering via timestamped runtime file (`.sp_calib.dat`).
+- **LicenseTimeGuard** — background worker that detects system clock tampering via timestamped runtime files (`.sp_calib.dat` plus recovery copy `.sp_calib.dat.tmp`), with startup recovery choosing the newest valid reasonable record.
 
 ### 4.7 Configuration & Utilities
 - **grainbuds.ini** — Application settings (camera config, network, save options).

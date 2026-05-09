@@ -54,7 +54,7 @@ private slots:
 
 private:
     QDateTime readLastRecordedTime() const;
-    void writeTimeToFile(const QDateTime &dt);
+    void writeTimeToFile(const QDateTime &dt, bool syncDirectory);
     QString runtimeFilePath() const;
 
     QTimer *_timer;
