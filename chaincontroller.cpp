@@ -562,6 +562,11 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
 
 
         }
+        if(_amImgList.isEmpty() && _acImgList.isEmpty()
+                && _amlvlList.isEmpty() && _aclvlList.isEmpty())
+        {
+            _curIndex = 0;
+        }
     }
 
     if(_amImgList.isEmpty() && _acImgList.isEmpty())
@@ -700,6 +705,9 @@ void ChainController::handleNewImage(GX_FRAME_CALLBACK_PARAM& pframe)
     fm.nPixelFormat = pframe.nPixelFormat;
     fm.time = QDateTime::currentDateTime();;
     fm.rgbImageData = QByteArray(static_cast<const char*>(p), picSize);
+    // Keep the ramdisk filename index tied to capture order; algo results arrive asynchronously.
+    fm.groupId = _curIndex;
+    fm.slotId = _isMeetFLD ? 1 : 0;
 
     _aTrigCnt++;
     
@@ -716,11 +724,13 @@ void ChainController::handleNewImage(GX_FRAME_CALLBACK_PARAM& pframe)
             req.cameraSource = _cameraSource;
             req.chainName = cameraLabel();
             req.savePath = SP_GRAINBUDS_RAMDISK_PATH;
+            req.runtimeIndex = fm.groupId;
             emit newImage(req);
         }
         if(_acImgList.isEmpty())
             emit callac(fm);
         _acImgList.append(fm);
+        _curIndex++;
 
     }
     else
@@ -736,6 +746,7 @@ void ChainController::handleNewImage(GX_FRAME_CALLBACK_PARAM& pframe)
             req.cameraSource = _cameraSource;
             req.chainName = cameraLabel();
             req.savePath = SP_GRAINBUDS_RAMDISK_PATH;
+            req.runtimeIndex = fm.groupId;
             emit newImage(req);
         }
         if(_amImgList.isEmpty())
@@ -1992,4 +2003,3 @@ bool ChainController::setExpCamera(ALGO_TYPE t_, cv::Mat& mat)
     }
     return !_setExpMode; // true if finished (success or fail)
 }
-

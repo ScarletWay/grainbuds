@@ -81,7 +81,10 @@ void ImageHandler::handleImage(const SaveImageRequest &req)
                 const_cast<char*>(req.imageData.data()));
 
     QString typeName = (req.type == ALGO_TYPE::AM) ? "am" : "ac";
-    QString fileName = QString("chain%1_%2.tif").arg(req.chainName.toLower(), typeName);
+    QString fileName = QString("chain%1_%2_%3.tif")
+                       .arg(req.chainName.toLower())
+                       .arg(typeName)
+                       .arg(req.runtimeIndex, 2, 10, QChar('0'));
 
     // 1. Always save to ramdisk and emit for display (skip for deferred defect saves)
     if (!req.isDefectSave)
