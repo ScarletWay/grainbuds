@@ -215,6 +215,9 @@ private slots:
 private:
     void reset();
     void generateStatus();
+    bool hasPendingAlgoWork() const;
+    static void releaseFrameBuffer(const FRAME_MSG &frame);
+    void clearFrameQueues();
 
     void writeAlarm(APP_ALARM_TYPE alarm);
     void writeHeartBeat();

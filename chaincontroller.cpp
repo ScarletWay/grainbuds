@@ -186,16 +186,7 @@ void ChainController::resetStatus()
     _aclvlList.clear();
 
     //clear copyed image data and list
-    foreach (FRAME_MSG p, _amImgList) {
-        delete p.pImgBuf;
-    }
-
-    foreach (FRAME_MSG p, _acImgList) {
-        delete p.pImgBuf;
-    }
-
-    _amImgList.clear();
-    _acImgList.clear();
+    clearFrameQueues();
 
     _totalAcTrigCnt = 0;
     _totalAmTrigCnt = 0;
@@ -216,6 +207,31 @@ void ChainController::resetStatus()
 
     //清除之前保存的亮度
     _amBriList.clear();
+}
+
+bool ChainController::hasPendingAlgoWork() const
+{
+    return !_amImgList.isEmpty() || !_acImgList.isEmpty()
+        || !_amlvlList.isEmpty() || !_aclvlList.isEmpty();
+}
+
+void ChainController::releaseFrameBuffer(const FRAME_MSG &frame)
+{
+    delete[] static_cast<const char*>(frame.pImgBuf);
+}
+
+void ChainController::clearFrameQueues()
+{
+    foreach (FRAME_MSG p, _amImgList) {
+        releaseFrameBuffer(p);
+    }
+
+    foreach (FRAME_MSG p, _acImgList) {
+        releaseFrameBuffer(p);
+    }
+
+    _amImgList.clear();
+    _acImgList.clear();
 }
 
 void ChainController::resetQueue()
@@ -362,6 +378,11 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
             }
         }
 
+        if(_amImgList.isEmpty())
+        {
+            SP_LOG_WARN(cameraLabel() + " AM result without pending image; drop result");
+            break;
+        }
         _amlvlList.append(r_);
 
         {
@@ -379,7 +400,7 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
                 req.algoLevel = r_.level;
                 emit newImage(req);
             }
-            delete imgMsg.pImgBuf;
+            releaseFrameBuffer(imgMsg);
         }
         //如果图像队列不为空，计算下一帧图像
         if(!_amImgList.isEmpty())
@@ -394,6 +415,11 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
             {
                 writeAlarm(_algoAlarm);
             }
+        }
+        if(_acImgList.isEmpty())
+        {
+            SP_LOG_WARN(cameraLabel() + " AC result without pending image; drop result");
+            break;
         }
         _aclvlList.append(r_);
         {
@@ -411,7 +437,7 @@ void ChainController::getAlgoResult(const GrainBudsResult & r_)
                 req.algoLevel = r_.level;
                 emit newImage(req);
             }
-            delete imgMsg.pImgBuf;
+            releaseFrameBuffer(imgMsg);
         }
         //如果图像队列不为空，计算下一帧图像
         if(!_acImgList.isEmpty())
@@ -954,7 +980,16 @@ void ChainController::plcConnectState(bool state)
         _getCmdTimer->start();
         setPlcOnline(true);
         _lastModbusResponseTime = QDateTime::currentDateTime();
-        reset();
+        if(hasPendingAlgoWork())
+        {
+            _resetFinish = false;
+            SP_LOG_WARN(cameraLabel() + " PLC reconnected while algo work is pending; defer reset");
+        }
+        else
+        {
+            reset();
+            _resetFinish = true;
+        }
     }
     else
     {
