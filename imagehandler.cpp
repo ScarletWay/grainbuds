@@ -11,6 +11,7 @@
 #include <QDir>
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QFileInfo>
 #include <opencv2/opencv.hpp>
 
 using namespace Speedpro::Venus::GrainBuds;
@@ -19,6 +20,14 @@ using namespace Speedpro::Venus::GrainBuds;
 
 void DiskWriter::saveImage(const QByteArray &data, int width, int height, const QString &filePath)
 {
+    QFileInfo fileInfo(filePath);
+    QDir dir = fileInfo.dir();
+    if (!dir.exists() && !dir.mkpath("."))
+    {
+        SP_LOG_WARN("Failed to create image directory: " + dir.absolutePath());
+        return;
+    }
+
     cv::Mat img(height, width, CV_8UC3, const_cast<char*>(data.data()));
     if (!cv::imwrite(filePath.toStdString(), img))
         SP_LOG_WARN("Failed to write image: " + filePath);
@@ -38,7 +47,7 @@ ImageHandler::ImageHandler(QObject *parent) : QObject(parent)
     _diskWriter = new DiskWriter();
     _diskWriter->moveToThread(&_diskWriteThread);
     connect(&_diskWriteThread, &QThread::finished, _diskWriter, &QObject::deleteLater);
-    connect(this, &ImageHandler::diskWriteRequested, _diskWriter, &DiskWriter::saveImage);
+    connect(this, &ImageHandler::diskWriteRequested, _diskWriter, &DiskWriter::saveImage, Qt::QueuedConnection);
 }
 
 ImageHandler::~ImageHandler()
@@ -96,10 +105,8 @@ void ImageHandler::handleImage(const SaveImageRequest &req)
         if (!req.savePath.isEmpty())
         {
             QDir ramDir(req.savePath);
-            if (!ramDir.exists())
-                ramDir.mkpath(".");
             QString ramFilePath = ramDir.filePath(fileName);
-            cv::imwrite(ramFilePath.toStdString(), img);
+            emit diskWriteRequested(req.imageData, req.nWidth, req.nHeight, ramFilePath);
         }
     }
 
@@ -121,8 +128,6 @@ void ImageHandler::handleImage(const SaveImageRequest &req)
                           + QDate::currentDate().toString("yyyy-MM-dd") + "/"
                           + typeName;
         QDir localDir(localBase);
-        if (!localDir.exists())
-            localDir.mkpath(".");
 
         QString ts = QDateTime::currentDateTime().toString("HHmmss_zzz");
         QString localFileName;
