@@ -125,6 +125,7 @@ private:
     bool isConnectedToNetwork();
     bool isDirExist(QString);
     void updateStatic(CameraPanel & panel);
+    void appendPanelLog(CameraPanel & panel, const QString & text);
 
     // Per-camera signal handlers
     void handleNewMessage(CameraSource src, GRAINBUDS_MSGCODE code, const QString & msg);

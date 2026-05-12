@@ -18,6 +18,14 @@
 #include <QJsonObject>
 #include <QComboBox>
 #include <QPushButton>
+#include <QScrollBar>
+#include <QTextCursor>
+#include <QTextDocument>
+
+namespace {
+const int kMaxDisplayedLogLines = 500;
+const int kLogTrimLineCount = 50;
+}
 
 
 extern char * VERSION;
@@ -127,7 +135,7 @@ MainWindow::MainWindow(LicenseTimeGuard *timeGuard, LicenseManager *licenseManag
             _statusLicenseLabel->setStyleSheet("color: red; font-weight: bold;");
             _statusLicenseLabel->setText(QStringLiteral("License: 异常"));
             if (_panels[0].txt_spMsg) {
-                _panels[0].txt_spMsg->append(TEXT_LOG(QStringLiteral("系统时间异常，检测已停止")));
+                appendPanelLog(_panels[0], TEXT_LOG(QStringLiteral("系统时间异常，检测已停止")));
                 SP_LOG_INFO(QStringLiteral("系统时间异常，检测已停止"));
             }
         });
@@ -156,7 +164,7 @@ MainWindow::MainWindow(LicenseTimeGuard *timeGuard, LicenseManager *licenseManag
         p.lblIncome->setText("0");
         p.lblGood->setText("0");
         p.lblRate->setText("N/A");
-        p.txt_spMsg->append(TEXT_LOG(QString("reset count (%1)").arg(cameraSourceLabel(src))));
+        appendPanelLog(p, TEXT_LOG(QString("reset count (%1)").arg(cameraSourceLabel(src))));
         SP_LOG_INFO(QString("reset count (%1)").arg(cameraSourceLabel(src)));
     };
     connect(ui->btnReset_left, &QPushButton::clicked, this, [=]() { resetPanel(CAM_LEFT); });
@@ -225,7 +233,7 @@ void MainWindow::initController()
     connect(_controller, &GrainBudsController::blindGrabReady,
             this, [this]() {
         if (_panels[0].txt_spMsg) {
-            _panels[0].txt_spMsg->append(TEXT_LOG("盲抓PLC就绪"));
+            appendPanelLog(_panels[0], TEXT_LOG("盲抓PLC就绪"));
             SP_LOG_INFO(QStringLiteral("盲抓PLC就绪"));
         }
     });
@@ -250,7 +258,7 @@ void MainWindow::initController()
                 sendBlindGrabProductType(curEntry.name);
                 writeBlindGrabParamsToPlc(curEntry);
                 if (_panels[0].txt_spMsg) {
-                    _panels[0].txt_spMsg->append(TEXT_LOG(
+                    appendPanelLog(_panels[0], TEXT_LOG(
                         QString("盲抓PLC就绪, 已同步产品: %1").arg(curEntry.name)));
                     SP_LOG_INFO(QString("盲抓PLC就绪, 已同步产品: %1").arg(curEntry.name));
                 }
@@ -296,9 +304,8 @@ void MainWindow::handleNewMessage(CameraSource src, GRAINBUDS_MSGCODE code, cons
     default:
         break;
     }
-    panel.txt_spMsg->append(TEXT_LOG(msg));
+    appendPanelLog(panel, TEXT_LOG(msg));
     SP_LOG_INFO(msg);
-    panel.txt_spMsg->verticalScrollBar()->setValue(panel.txt_spMsg->verticalScrollBar()->maximum());
 }
 
 void MainWindow::initUI()
@@ -508,6 +515,28 @@ void MainWindow::updateStatic(CameraPanel & panel)
     }
 }
 
+void MainWindow::appendPanelLog(CameraPanel & panel, const QString & text)
+{
+    if (!panel.txt_spMsg)
+        return;
+
+    panel.txt_spMsg->append(text);
+
+    QTextDocument *doc = panel.txt_spMsg->document();
+    while (doc && doc->blockCount() > kMaxDisplayedLogLines) {
+        QTextCursor cursor(doc);
+        cursor.movePosition(QTextCursor::Start);
+        const int linesToRemove = qMin(kLogTrimLineCount, doc->blockCount());
+        for (int i = 0; i < linesToRemove; ++i) {
+            cursor.select(QTextCursor::BlockUnderCursor);
+            cursor.removeSelectedText();
+            cursor.deleteChar();
+        }
+    }
+
+    panel.txt_spMsg->verticalScrollBar()->setValue(panel.txt_spMsg->verticalScrollBar()->maximum());
+}
+
 void MainWindow::handleSticklvl(CameraSource src, int finalLevel, int frontLevel, int backLevel)
 {
     CameraPanel & panel = panelFor(src);
@@ -521,9 +550,8 @@ void MainWindow::handleSticklvl(CameraSource src, int finalLevel, int frontLevel
         .arg(formatDisplayLevel(finalLevel, true))
         .arg(formatDisplayLevel(frontLevel, false))
         .arg(formatDisplayLevel(backLevel, false));
-    panel.txt_spMsg->append(TEXT_LOG(resultText));
+    appendPanelLog(panel, TEXT_LOG(resultText));
     SP_LOG_INFO(resultText);
-    panel.txt_spMsg->verticalScrollBar()->setValue(panel.txt_spMsg->verticalScrollBar()->maximum());
 
     // Algo result protocol: 0=no stick, 1-2=最优, 3-4=中档, 5-6=差档
     if(finalLevel >= 1) // valid stick (not 0/no-stick)
@@ -639,7 +667,7 @@ void MainWindow::onAlgoTypeChanged(int index)
     writeBlindGrabParamsToPlc(entry);
 
     if (_panels[0].txt_spMsg) {
-        _panels[0].txt_spMsg->append(TEXT_LOG(QString("产品类型切换: %1").arg(entry.name)));
+        appendPanelLog(_panels[0], TEXT_LOG(QString("产品类型切换: %1").arg(entry.name)));
         SP_LOG_INFO(QString("产品类型切换: %1").arg(entry.name));
     }
 }
@@ -715,7 +743,7 @@ void MainWindow::handleBlindGrabProductTypeRead(const QByteArray &plcData)
     _pendingBlindGrabSync = true;
 
     if (_panels[0].txt_spMsg) {
-        _panels[0].txt_spMsg->append(TEXT_LOG(
+        appendPanelLog(_panels[0], TEXT_LOG(
             QString("盲抓PLC产品类型不一致, 等待就绪后同步: %1").arg(curEntry.name)));
         SP_LOG_INFO(QString("盲抓PLC产品类型不一致, 等待就绪后同步: %1").arg(curEntry.name));
     }
@@ -730,7 +758,7 @@ void MainWindow::writeBlindGrabParamsToPlc(const SpmLoader::AlgoTypeEntry &entry
                       .arg(_plcProductType, binProductName);
         SP_LOG_WARN(msg);
         if (_panels[0].txt_spMsg)
-            _panels[0].txt_spMsg->append(TEXT_LOG(msg));
+            appendPanelLog(_panels[0], TEXT_LOG(msg));
         return;
     }
 
