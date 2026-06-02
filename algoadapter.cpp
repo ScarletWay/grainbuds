@@ -249,41 +249,15 @@ void algoAdapter::resetStatCnt()
 {
 }
 
-bool ensureDirExists(const QString& path)
-{
-    QDir dir;
-    if (dir.exists(path))
-        return true;
-
-    return dir.mkpath(path);
-}
-
 void algoAdapter::callAlgo(FRAME_MSG & pframe)
 {
     cv::Mat mat;
     if(!SP_GRAINBUDS_ISFAKEPIC  || !SP_GRAINBUDS_ISAUTOTRIG)
     {
-        // Image is already converted to RGB by ChainController
+        // Image is already converted to RGB and software-gain scaled by
+        // ChainController; ImageHandler persists faithful copies off-thread,
+        // so no debug write is needed here in the inspection hot path.
         mat = cv::Mat(pframe.nHeight, pframe.nWidth, CV_8UC3, (void*)pframe.pImgBuf);
-
-#if 1
-        QString fileName = "/run/user/1000/" + cameraSourceLabel(_cameraSource);
-        if (!ensureDirExists(fileName)) {
-            SP_LOG_WARN("创建目录失败");
-        }
-        switch (pframe.type) {
-        case AM:
-            fileName = fileName + "/am" + _initTime + ".tif";
-            cv::imwrite(fileName.toStdString(),mat);
-            break;
-        case AC:
-            fileName = fileName + "/ac" + _initTime + ".tif";
-            cv::imwrite(fileName.toStdString(),mat);
-            break;
-        default:
-            break;
-        }
-#endif
     }
     _isAlgoRunning = true;
     int ret = -1;
@@ -300,9 +274,9 @@ void algoAdapter::callAlgo(FRAME_MSG & pframe)
         }
         else
         {
-            cv::Mat result;
-            mat.convertTo(result,-1,SP_GRAINBUDS_BACK_COEF(_cameraSource));
-            ret = _am->doNext(result, f);
+            // Image is already software-gain scaled by ChainController so the
+            // saved/displayed buffer matches exactly what the algo grades.
+            ret = _am->doNext(mat, f);
         }
         if (ret == 0)
         {
@@ -327,9 +301,9 @@ void algoAdapter::callAlgo(FRAME_MSG & pframe)
         }
         else
         {
-            cv::Mat result;
-            mat.convertTo(result,-1,SP_GRAINBUDS_FRONT_COEF(_cameraSource));
-            ret = _ac->doNext(result, f);
+            // Image is already software-gain scaled by ChainController so the
+            // saved/displayed buffer matches exactly what the algo grades.
+            ret = _ac->doNext(mat, f);
         }
         if (ret == 0)
         {

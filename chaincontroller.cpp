@@ -716,6 +716,15 @@ void ChainController::handleNewImage(GX_FRAME_CALLBACK_PARAM& pframe)
         tmp.copyTo(mat);
     delete[] static_cast<char*>(pRaw);
 
+    // Apply the same software gain the algo grades on, so every downstream
+    // consumer — algo, saved image, and main-window display — sees an
+    // identical buffer. (_isMeetFLD still holds this frame's value here;
+    // it is toggled at the end of this function.)
+    double softGain = _isMeetFLD ? SP_GRAINBUDS_FRONT_COEF(_cameraSource)
+                                 : SP_GRAINBUDS_BACK_COEF(_cameraSource);
+    if (softGain != 1.0)
+        mat.convertTo(mat, -1, softGain);
+
     int picSize = mat.total() * mat.elemSize();
     void * p = new char[picSize];
     memcpy(p, mat.data, picSize);
